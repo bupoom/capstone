@@ -144,6 +144,9 @@ series for it. It prints a summary table and deletes the Pods.
 - **Prometheus is queried through the API server's service proxy** by the
   scripts (`cluster/prom.py`), so no port-forward or extra tool (curl, jq) is
   needed.
+- **Grafana gets a 1Gi memory limit.** It uses 350–500 MiB; with a 256Mi limit it
+  burned ~5 cores in garbage collection and stopped answering. `make up` now
+  waits for Grafana's health endpoint, not just Pod readiness.
 - **Grafana password via a Secret** created from `cluster.env`, not via Helm
   values, so it is not stored in the Helm release.
 - **Helper scripts are stdlib-only Python** run by the host `python3`; nothing

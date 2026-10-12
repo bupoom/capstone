@@ -123,16 +123,19 @@ grafana:
     passwordKey: admin-password
   service:
     type: ClusterIP
+  # Grafana 13 uses 350-500 MiB here; with a limit below that it spends several
+  # cores in garbage collection and stops answering, which would also disturb
+  # CPU measurements on this shared-CPU host. Keep the limit well above.
   resources:
     requests:
       cpu: 50m
-      memory: 128Mi
+      memory: 384Mi
     limits:
-      memory: 256Mi
+      memory: 1Gi
   sidecar:
     resources:
       requests:
         cpu: 10m
-        memory: 64Mi
+        memory: 96Mi
       limits:
-        memory: 128Mi
+        memory: 192Mi
