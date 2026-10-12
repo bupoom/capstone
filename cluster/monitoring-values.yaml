@@ -1,0 +1,138 @@
+# Minimal kube-prometheus-stack values for a 3 GiB k3s server node.
+# Env-dependent settings (scrape interval, retention, Grafana credentials) are
+# passed by install-monitoring.sh; everything static lives here.
+
+# Fixed prefix so Service names are predictable; install-monitoring.sh passes
+# the same HELM_RELEASE here via --set.
+fullnameOverride: kps
+
+alertmanager:
+  enabled: false
+
+# Control-plane components that k3s embeds in one process and does not expose
+# for scraping; leaving them on would create permanently-down targets.
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+
+# Kept on: kubelet (incl. cAdvisor), kube-state-metrics, node-exporter,
+# API server, CoreDNS.
+kubelet:
+  enabled: true
+  serviceMonitor:
+    # The chart scrapes cAdvisor at a fixed 10s unless told otherwise;
+    # install-monitoring.sh sets cAdvisorInterval to PROM_SCRAPE_INTERVAL.
+    #
+    # The chart's default relabelings, minus the two rules that drop
+    # container_cpu_(cfs_throttled_seconds|user_seconds|system_seconds)_total
+    # and container_memory_swap: those are needed to measure throttling and
+    # to prove experiment Pods do not swap.
+    cAdvisorMetricRelabelings:
+      - sourceLabels: [__name__]
+        action: drop
+        regex: 'container_cpu_load_average_10s'
+      - sourceLabels: [__name__]
+        action: drop
+        regex: 'container_fs_(io_current|io_time_seconds_total|io_time_weighted_seconds_total|reads_merged_total|sector_reads_total|sector_writes_total|writes_merged_total)'
+      - sourceLabels: [__name__]
+        action: drop
+        regex: 'container_memory_mapped_file'
+      - sourceLabels: [__name__]
+        action: drop
+        regex: 'container_(file_descriptors|tasks_state|threads_max)'
+      - sourceLabels: [__name__, scope]
+        action: drop
+        regex: 'container_memory_failures_total;hierarchy'
+      - sourceLabels: [__name__, interface]
+        action: drop
+        regex: 'container_network_.*;(cali|cilium|cni|lxc|nodelocaldns|tunl).*'
+      - sourceLabels: [__name__]
+        action: drop
+        regex: 'container_spec.*'
+      - sourceLabels: [id, pod]
+        action: drop
+        regex: '.+;'
+kubeStateMetrics:
+  enabled: true
+nodeExporter:
+  enabled: true
+
+prometheus-node-exporter:
+  # Run on every node, including the tainted agent.
+  tolerations:
+    - operator: Exists
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      memory: 64Mi
+
+kube-state-metrics:
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 128Mi
+
+prometheusOperator:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 96Mi
+    limits:
+      memory: 192Mi
+  prometheusConfigReloader:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 64Mi
+
+prometheus:
+  prometheusSpec:
+    # Rules only feed dashboards (Alertmanager is off); no need to evaluate
+    # them at the scrape rate.
+    evaluationInterval: 30s
+    # Ephemeral storage (emptyDir): no StorageClass dependency. Metrics are
+    # lost on `make down`; later phases export what they need per run.
+    storageSpec: {}
+    # Pick up ServiceMonitors/PodMonitors from any Helm release.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+      limits:
+        memory: 1Gi
+
+grafana:
+  defaultDashboardsEnabled: true
+  admin:
+    # Secret created by install-monitoring.sh from cluster.env.
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  service:
+    type: ClusterIP
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+  sidecar:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        memory: 128Mi
