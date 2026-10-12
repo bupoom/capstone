@@ -124,7 +124,8 @@ series for it. It prints a summary table and deletes the Pods.
   memory accounting with system or monitoring Pods.
 - **Explicit kubelet reservations on the agent.** k3d applies none by default
   (Allocatable == Capacity), so `kube-reserved` and `eviction-hard` are set from
-  env. Setting `eviction-hard` replaces k3s's defaults, so its disk thresholds
+  env (the kube-reserved default is sized for the k3d memory over-report, see
+  Known limitations). Setting `eviction-hard` replaces k3s's defaults, so its disk thresholds
   (`nodefs`/`imagefs` < 5%) are repeated.
 - **No k3d load balancer, no Traefik.** No `LoadBalancer` Services are used; the
   API port maps straight to the server node on `127.0.0.1:${API_PORT}`. UIs are
@@ -166,27 +167,33 @@ series for it. It prints a summary table and deletes the Pods.
   |---|---|
   | Docker limit (`AGENT_MEMORY`) | 6144.0 |
   | Reported Capacity | 6291.5 |
-  | Allocatable = Capacity − 256Mi − 200Mi | 5835.5 |
-  | Limit of the Pods' cgroup = Capacity − 256Mi | 6035.5 |
+  | Allocatable = Capacity − 400Mi − 200Mi | 5691.5 |
+  | Limit of the Pods' cgroup = Capacity − 400Mi | 5891.5 |
 
-  Allocatable is therefore 308.5 MiB below the real limit, not 456 MiB, and
-  only ~108 MiB (not 256 MiB) is really left for the kubelet and containerd
-  inside the node container. `kube-reserved` + the eviction threshold keep
-  Allocatable safely under the real limit, but if you need the full
-  reservation, raise `AGENT_KUBE_RESERVED_MEMORY` by ~2.4% of `AGENT_MEMORY`
-  (≈150Mi for 6g). `make up` prints this comparison every time.
+  The default `AGENT_KUBE_RESERVED_MEMORY=400Mi` is 256Mi plus ~2.4% of
+  `AGENT_MEMORY`, to absorb the error: Allocatable ends up 452.5 MiB below the
+  real limit, and ~252 MiB is really left for the kubelet and containerd inside
+  the node container. With a plain 256Mi it would be only ~108 MiB. If you
+  change `AGENT_MEMORY`, scale the reservation accordingly. `make up` prints
+  this comparison every time.
 - **CPU is not isolated.** Both nodes see all host cores and share them with
   each other and with monitoring. CPU measurements include that noise.
 - **Measurements taken on WSL are for development only.** `make check` warns,
   and `host-spec` records `is_wsl`.
 - **Container metrics are coarser than the scrape interval.** cAdvisor refreshes
-  per-container stats every `AGENT_CADVISOR_HOUSEKEEPING_INTERVAL` (kubelet
-  default 10s, with jitter), so with a 5s scrape Prometheus still gets a new
-  container sample only every ~10–15 s. Consequences seen in the smoke test:
-  the last sample of a container can be several seconds before it exits (peak
-  memory of the OOM case and throttling counters are under-reported), and Pods
-  that live less than ~15 s may have no series at all. Setting the tunable to
-  `5s` gives a sample every ~5–8 s at the cost of more kubelet CPU on the agent.
+  per-container stats every `AGENT_CADVISOR_HOUSEKEEPING_INTERVAL` (default here
+  5s; the kubelet default is 10s), with jitter, so Prometheus gets a new
+  container sample every ~5–8 s (every ~10–15 s at 10s). The last sample of a
+  container can be several seconds before it exits, so final counter values
+  (CPU, throttling) are under-reported, and Pods that live less than ~10 s may
+  have no series at all.
+- **Prometheus must not be the source of peak memory for the dataset.**
+  Container memory metrics from cAdvisor are sampled, so they under-report short
+  peaks: in the `oom` smoke case the highest `container_memory_working_set_bytes`
+  sample was 186–198 MiB for a container that was OOM-killed at its 256 MiB
+  limit (5s housekeeping; 146–167 MiB at 10s). Take peak memory from the
+  kernel's high-water mark instead (`memory.peak` of the container's cgroup,
+  which is what `stress.py` reports).
 - **The host has swap.** The node containers may use host swap; Pods do not
   (kubelet `NoSwap`), and the `oom` smoke case confirms limits are enforced.
 - **`memory.peak` is only meaningful inside a container** (see
