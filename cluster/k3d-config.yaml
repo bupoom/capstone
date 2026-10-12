@@ -1,0 +1,51 @@
+# k3d expands ${VAR} from the environment; up.sh exports cluster.env and
+# versions.env before calling k3d, so nothing is hard-coded here.
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: ${CLUSTER_NAME}
+servers: 1
+agents: 1
+image: ${K3S_IMAGE}
+kubeAPI:
+  hostIP: "127.0.0.1"
+  hostPort: "${API_PORT}"
+options:
+  k3d:
+    wait: true
+    timeout: "${WAIT_TIMEOUT_SECONDS}s"
+    # No Services of type LoadBalancer are used; the API port maps straight
+    # to the server node, so the extra proxy container is not needed.
+    disableLoadbalancer: true
+  kubeconfig:
+    updateDefaultKubeconfig: true
+    switchCurrentContext: false
+  runtime:
+    serversMemory: ${SERVER_MEMORY}
+    agentsMemory: ${AGENT_MEMORY}
+  k3s:
+    extraArgs:
+      - arg: --disable=traefik
+        nodeFilters:
+          - server:*
+      # Only experiment Pods (toleration + nodeSelector) may run on the agent.
+      - arg: --node-taint=${EXPERIMENT_NODE_LABEL}:NoSchedule
+        nodeFilters:
+          - agent:*
+      - arg: --kubelet-arg=kube-reserved=memory=${AGENT_KUBE_RESERVED_MEMORY}
+        nodeFilters:
+          - agent:*
+      # Setting eviction-hard replaces k3s's defaults, so the disk thresholds
+      # k3s normally sets (5%) are repeated here.
+      - arg: --kubelet-arg=eviction-hard=memory.available<${AGENT_EVICTION_HARD_MEMORY},nodefs.available<5%,imagefs.available<5%
+        nodeFilters:
+          - agent:*
+      # How often cAdvisor refreshes per-container stats; this, not the
+      # Prometheus scrape interval, bounds the resolution of container metrics.
+      - arg: --kubelet-arg=housekeeping-interval=${AGENT_CADVISOR_HOUSEKEEPING_INTERVAL}
+        nodeFilters:
+          - agent:*
+    nodeLabels:
+      - label: ${EXPERIMENT_NODE_LABEL}
+        nodeFilters:
+          - agent:*
