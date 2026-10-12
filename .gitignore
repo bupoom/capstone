@@ -1,0 +1,18 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+
+# Run outputs (keep the directory, ignore its contents)
+runs/*
+!runs/.gitkeep
+
+# Local env files (contain secrets / host-specific tunables)
+cluster/cluster.env
+.env
+*.env.local

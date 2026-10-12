@@ -1,0 +1,55 @@
+# Thin wrapper around the scripts in cluster/. Tunables live in
+# cluster/cluster.env (created from config/cluster.env.example), versions in
+# cluster/versions.env.
+
+SHELL := /usr/bin/env bash
+.SHELLFLAGS := -euo pipefail -c
+.DEFAULT_GOAL := help
+
+VENV := .venv
+PY := $(VENV)/bin/python
+# Where `make host-spec` writes its JSON; override with OUT=path.
+OUT ?= runs/host-spec.json
+
+.PHONY: help venv check up down smoke build-dummy host-spec test lint prometheus grafana
+
+help: ## List targets
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
+
+venv: $(VENV)/.installed ## Create .venv and install dev dependencies (pytest, ruff)
+
+$(VENV)/.installed: pyproject.toml
+	python3 -m venv $(VENV)
+	$(PY) -m pip install --quiet --upgrade pip
+	$(PY) -m pip install --quiet --editable '.[dev]'
+	@touch $@
+
+check: ## Verify host requirements (tools, Docker, cgroup v2, memory budget)
+	@cluster/check-requirements.sh
+
+up: ## Create the cluster and install monitoring (idempotent)
+	@cluster/up.sh
+
+down: ## Delete the cluster and all its k3d resources
+	@cluster/down.sh
+
+build-dummy: ## Build the dummy workload image and import it into the cluster
+	@cluster/build-dummy.sh
+
+smoke: build-dummy ## Run the three smoke-test Pods and check Prometheus sees them
+	@cluster/smoke.sh
+
+host-spec: ## Write host/cluster description as JSON to $(OUT)
+	@cluster/host-spec.sh $(OUT)
+
+prometheus: ## Port-forward Prometheus to localhost (foreground)
+	@cluster/port-forward-prometheus.sh
+
+grafana: ## Port-forward Grafana to localhost (foreground)
+	@cluster/port-forward-grafana.sh
+
+test: venv ## Run unit tests
+	$(PY) -m pytest
+
+lint: venv ## Run ruff
+	$(PY) -m ruff check .
