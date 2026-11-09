@@ -93,10 +93,12 @@ def main() -> int:
     kernel = platform.release()
     nodes = cluster_nodes()
     root = Path(__file__).resolve().parent.parent
+    # None (null) when git cannot tell, never a misleading False (O9).
+    porcelain = run("git", "-C", str(root), "status", "--porcelain")
     spec = {
         "generated_at": datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
         "git_commit": run("git", "-C", str(root), "rev-parse", "HEAD"),
-        "git_dirty": bool(run("git", "-C", str(root), "status", "--porcelain")),
+        "git_dirty": None if porcelain is None else bool(porcelain),
         "host": {
             "hostname": platform.node(),
             "cpu_model": cpu_model(),

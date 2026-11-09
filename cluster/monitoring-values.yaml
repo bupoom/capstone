@@ -74,6 +74,10 @@ prometheus-node-exporter:
       memory: 64Mi
 
 kube-state-metrics:
+  # Expose the engine's Pod labels on kube_pod_labels (as label_capstone_run_id, ...), so a
+  # run's series can be selected by run id and joined to cAdvisor by Pod uid (F4, O1).
+  metricLabelsAllowlist:
+    - pods=[capstone/run-id,capstone/task-id,capstone/attempt,capstone/strategy]
   resources:
     requests:
       cpu: 20m

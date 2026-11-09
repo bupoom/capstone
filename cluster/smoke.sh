@@ -4,4 +4,6 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 require_cluster
 
-exec python3 "${CLUSTER_DIR}/smoke.py"
+py="${ROOT_DIR}/.venv/bin/python"
+[[ -x "${py}" ]] || die "missing ${py#"${ROOT_DIR}/"}; run 'make venv'"
+exec "${py}" "${CLUSTER_DIR}/smoke.py"

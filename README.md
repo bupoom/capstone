@@ -5,9 +5,11 @@ Kubernetes with its own DAG engine and decision layer, creating Pods directly
 through the Kubernetes API, in order to compare resource strategies (fixed,
 HPA-like, VPA-like, ML-predicted).
 
-**Phase 0 (this repo state) is only the foundation:** a reproducible local
-cluster, monitoring, and a dummy workload with known resource usage. There is
-no application logic yet.
+**State: Phase 1 in progress** (`docs/prompts/phase1.md`). Phase 0 built the
+foundation: a reproducible local cluster, monitoring, and a dummy workload with
+known resource usage. Phase 1 so far adds the measurement layer: run records,
+the in-container measurement wrapper, the OOM/censoring rule and a per-run metrics
+export. There is no DAG engine or strategy yet.
 
 ## Quick start
 
@@ -33,12 +35,12 @@ they never act on another cluster. For manual use:
 
 | Target | What it does |
 |---|---|
-| `make venv` | Create `.venv` and install the dev dependencies (pytest, ruff) into it. |
+| `make venv` | Create `.venv` and install the `scaler` package with its pinned dependencies (kubernetes, pyyaml, pandas, pyarrow) and the dev tools (pytest, ruff). |
 | `make check` | Verify tools and minimum versions, Docker Engine, cgroup v2, memory budget, required config. Warns on WSL and on Docker Desktop. |
 | `make up` | `check` → create the k3d cluster → namespaces → kube-prometheus-stack → wait until every Prometheus target is up → print node Capacity/Allocatable. Safe to run again. |
 | `make down` | Delete the cluster and any leftover k3d containers, volumes and network. Safe to run again. |
-| `make build-dummy` | Build the dummy workload image and `k3d image import` it. |
-| `make smoke` | `build-dummy`, then run the three smoke Pods (see below) and clean them up. |
+| `make build-dummy` | Build the dummy workload image, `k3d image import` it, and record its identity in `runs/images/` (O6). |
+| `make smoke` | `venv` + `build-dummy`, then run the three smoke Pods through the measurement layer (see below), export their metrics and clean them up. Every smoke run is a run with its own `runs/<run-id>/`. |
 | `make host-spec` | Write a JSON description of host + cluster to `runs/host-spec.json` (`OUT=path` to change). |
 | `make test` | Run pytest in `.venv`. |
 | `make lint` | Run ruff in `.venv`. |
@@ -50,7 +52,8 @@ they never act on another cluster. For manual use:
 cluster/        k3d config, versions.env, Helm values, scripts (+ stdlib-only Python helpers)
 config/         cluster.env.example (copied to cluster/cluster.env on first use)
 workloads/dummy stress.py, Dockerfile, README
-src/scaler/     empty package for later phases (only logging.py)
+src/scaler/     measurement layer: wrapper (measure.sh), OOM/censoring rule, run record,
+                Kubernetes client helpers, Prometheus query + per-run export
 tests/          pytest
 runs/           outputs (gitignored)
 docs/prompts/   task prompts
@@ -110,9 +113,51 @@ Namespaces: `monitoring` (Prometheus, Grafana, exporters) and `experiments`
 | `oom` | ramp to 512 MiB over 60 s | 1 CPU, 256Mi | `OOMKilled` |
 | `throttle` | 15 CPU-seconds, 1 worker | 500m, 128Mi | `Succeeded`, with CFS throttling > 0 in Prometheus |
 
-For each Pod it asserts the phase and termination reason, that it ran on the
-agent node, and that Prometheus has a `container_memory_working_set_bytes`
-series for it. It prints a summary table and deletes the Pods.
+Each Pod runs under the injected measurement wrapper (see "Run records and
+measurement"). For each Pod it asserts:
+- the outcome under the OOM rule: `ok` and `throttle` succeed with a wrapper line;
+  `oom` is detected as OOM and censored;
+- that it ran on the agent node, from the image whose identity was recorded at import;
+- that the wrapper read the container's own cgroup (`memory.max` equals the limit);
+- that Prometheus has series for **this Pod uid only**, within the Pod's lifetime (O1);
+- that swap stayed 0, both in Prometheus and in the wrapper's `memory.swap.peak` (O5);
+- for `throttle`, that CFS throttling is > 0 both in the wrapper and in Prometheus.
+
+All Pods share one deadline (`SMOKE_POD_TIMEOUT_SECONDS`). Pod names contain the
+run id, so re-running within Prometheus' query window cannot pick up old series.
+It prints a summary table, exports the run's metrics, and deletes the Pods.
+
+## Run records and measurement
+
+Every run (currently: every smoke run; the engine in later steps) writes:
+
+```
+runs/<run-id>/            run id = <UTC time>-<4 hex>, e.g. 20261109t162459z-af84
+  run.json                git commit + dirty flag (null if unknown), strategy, workload, image
+                          identity (import record + the imageID each Pod ran), snapshot of
+                          versions.env/cluster.env (secrets redacted), host-spec, status
+  attempts.jsonl          one line per task attempt: timings, wrapper JSON, outcome
+  logs/<pod>.log          container log
+  metrics/<metric>.parquet  Prometheus query_range of the run's Pods (CPU, working set,
+                          throttling, swap), selected by run id and Pod uid
+```
+
+Pods carry the labels `capstone/run-id`, `capstone/task-id`, `capstone/attempt` and
+`capstone/strategy`; kube-state-metrics exposes them on `kube_pod_labels`.
+
+**Measurement wrapper.** An init container (same image as the workload) copies
+`src/scaler/measure.sh` (POSIX sh) into an `emptyDir`. The workload then runs as
+`/capstone/measure.sh -- <command>`; the image itself is not changed. The wrapper
+samples `anon` from the container's own `memory.stat` every 0.5 s. At the end it prints one
+`CAPSTONE_MEASURE {...}` line with the exit code, anon peak, `memory.peak`,
+`memory.events` (`oom`, `oom_kill`) and `cpu.stat` (exact final counters). While
+the command runs it also prints `CAPSTONE_PEAK` lines each time the peak grows by 16 MiB.
+
+**OOM rule.** An attempt is OOM if `oom_kill > 0` or Kubernetes reports
+`OOMKilled`. On Kubernetes (cgroup v2) the kernel kills the whole container, so
+the final line is missing. The anon peak then comes from the last `CAPSTONE_PEAK`
+line, and CPU time from Prometheus (flagged `cpu_source=prometheus`). OOM attempts are
+censored: their anon peak is only a lower bound.
 
 ## Design decisions
 
@@ -150,8 +195,9 @@ series for it. It prints a summary table and deletes the Pods.
   waits for Grafana's health endpoint, not just Pod readiness.
 - **Grafana password via a Secret** created from `cluster.env`, not via Helm
   values, so it is not stored in the Helm release.
-- **Helper scripts are stdlib-only Python** run by the host `python3`; nothing
-  is installed into the system Python. `.venv` is only for pytest and ruff.
+- **Cluster helper scripts are stdlib-only Python** run by the host `python3`;
+  nothing is installed into the system Python. The `scaler` package and
+  `make smoke` use `.venv` (official `kubernetes` client, pandas/pyarrow).
 - **Dummy image is imported, not pulled** (`imagePullPolicy: Never`): no
   registry needed.
 - **`host-spec` records the host with every run**, including `is_wsl`, so runs
@@ -192,8 +238,9 @@ series for it. It prints a summary table and deletes the Pods.
   peaks: in the `oom` smoke case the highest `container_memory_working_set_bytes`
   sample was 186–198 MiB for a container that was OOM-killed at its 256 MiB
   limit (5s housekeeping; 146–167 MiB at 10s). Take peak memory from the
-  kernel's high-water mark instead (`memory.peak` of the container's cgroup,
-  which is what `stress.py` reports).
+  kernel instead: the measurement wrapper samples `anon` from the container's
+  own cgroup (the sizing target) and records `memory.peak`. See `docs/methodology/step0-findings.md`
+  for why `memory.peak` is not the sizing target for CheckM2 (page cache).
 - **The host has swap.** The node containers may use host swap; Pods do not
   (kubelet `NoSwap`), and the `oom` smoke case confirms limits are enforced.
 - **`memory.peak` is only meaningful inside a container** (see

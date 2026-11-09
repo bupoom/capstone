@@ -13,12 +13,7 @@ docker build --quiet \
 log "importing ${DUMMY_IMAGE} into cluster '${CLUSTER_NAME}'"
 k3d image import "${DUMMY_IMAGE}" --cluster "${CLUSTER_NAME}" >/dev/null
 
-# k3d reports success even if a node failed to load the image; verify.
-docker exec "${AGENT_NODE}" crictl images -o json \
-  | DUMMY_IMAGE="${DUMMY_IMAGE}" python3 -c '
-import json, os, sys
-want = os.environ["DUMMY_IMAGE"]
-tags = [t for i in json.load(sys.stdin)["images"] for t in i.get("repoTags", [])]
-sys.exit(0 if any(t == want or t.endswith("/" + want) for t in tags) else 1)' \
-  || die "${DUMMY_IMAGE} is not present on ${AGENT_NODE} after import"
-log "image available on ${AGENT_NODE}"
+# k3d reports success even if a node failed to load the image: image_record.py fails if the
+# agent does not have it, and records the image identity for run records (O6).
+record="${ROOT_DIR}/runs/images/$(printf '%s' "${DUMMY_IMAGE}" | sed 's/[^A-Za-z0-9._-]/_/g').json"
+python3 "${CLUSTER_DIR}/image_record.py" "${DUMMY_IMAGE}" "${AGENT_NODE}" "${record}"

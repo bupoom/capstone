@@ -16,7 +16,7 @@ OUT ?= runs/host-spec.json
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
 
-venv: $(VENV)/.installed ## Create .venv and install dev dependencies (pytest, ruff)
+venv: $(VENV)/.installed ## Create .venv and install the package with its pinned dependencies
 
 $(VENV)/.installed: pyproject.toml
 	python3 -m venv $(VENV)
@@ -36,7 +36,7 @@ down: ## Delete the cluster and all its k3d resources
 build-dummy: ## Build the dummy workload image and import it into the cluster
 	@cluster/build-dummy.sh
 
-smoke: build-dummy ## Run the three smoke-test Pods and check Prometheus sees them
+smoke: venv build-dummy ## Run the three smoke Pods through the measurement layer; check Prometheus
 	@cluster/smoke.sh
 
 host-spec: ## Write host/cluster description as JSON to $(OUT)
