@@ -5,19 +5,19 @@
 # Unit of work: one call = one pod.
 #
 # Usage:
-#   docker run --rm \
-#       -v /path/to/bins:/input \
-#       -v /path/to/output:/output \
-#       -v /path/to/checkm2_database:/database \
-#       checkm2-standalone /input/bin_name.fa
+#   process_one_bin.sh <bin.fa> [extra checkm2 predict args, e.g. --lowmem]
+#
+# Mounts: /database (read-only, CheckM2 database), /output (writable scratch).
 #
 # Output:
-#   /output/<bin_name>_result.tsv
+#   /output/<bin_name>_result.tsv, and the same report on stdout, each line
+#   prefixed "CHECKM2_REPORT<TAB>" so it can be read back from the Pod log.
 # =============================================================================
 
 set -euo pipefail
 
 BIN_FILE="$1"
+shift
 BIN_NAME=$(basename "$BIN_FILE" .fa)
 
 DATABASE_PATH="/database/CheckM2_database/uniref100.KO.1.dmnd"
@@ -26,7 +26,7 @@ FINAL_RESULT="/output/${BIN_NAME}_result.tsv"
 
 mkdir -p "$OUTDIR"
 
-echo "[INFO] Processing bin: $BIN_NAME"
+echo "[INFO] Processing bin: $BIN_NAME (extra args: ${*:-none})"
 echo "[INFO] Started: $(date)"
 START=$(date +%s)
 
@@ -36,13 +36,15 @@ checkm2 predict \
     --database_path "$DATABASE_PATH" \
     --threads 1 \
     -x fa \
-    --force
+    --force \
+    "$@"
 
 END=$(date +%s)
 ELAPSED=$((END - START))
 
 if [[ -f "$OUTDIR/quality_report.tsv" ]]; then
     cp "$OUTDIR/quality_report.tsv" "$FINAL_RESULT"
+    sed 's/^/CHECKM2_REPORT\t/' "$FINAL_RESULT"
     echo "[INFO] Done in ${ELAPSED}s. Result: $FINAL_RESULT"
 else
     echo "[ERROR] No quality_report.tsv produced for $BIN_NAME"

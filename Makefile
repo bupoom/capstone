@@ -11,7 +11,7 @@ PY := $(VENV)/bin/python
 # Where `make host-spec` writes its JSON; override with OUT=path.
 OUT ?= runs/host-spec.json
 
-.PHONY: help venv check up down smoke build-dummy host-spec test lint prometheus grafana
+.PHONY: help venv check up down smoke build build-dummy host-spec test lint prometheus grafana
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -33,8 +33,12 @@ up: ## Create the cluster and install monitoring (idempotent)
 down: ## Delete the cluster and all its k3d resources
 	@cluster/down.sh
 
-build-dummy: ## Build the dummy workload image and import it into the cluster
-	@cluster/build-dummy.sh
+build: venv ## Build workloads/$(WORKLOAD) and import it into the agent node (WORKLOAD=name)
+	@test -n "$(WORKLOAD)" || { echo "usage: make build WORKLOAD=<name>" >&2; exit 2; }
+	@cluster/build-workload.sh $(WORKLOAD)
+
+build-dummy: ## Same as make build WORKLOAD=dummy
+	@$(MAKE) --no-print-directory build WORKLOAD=dummy
 
 smoke: venv build-dummy ## Run the three smoke Pods through the measurement layer; check Prometheus
 	@cluster/smoke.sh

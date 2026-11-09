@@ -15,7 +15,7 @@ from pathlib import Path
 RECORDED_CONFIG = [
     "CLUSTER_NAME", "SERVER_MEMORY", "AGENT_MEMORY", "AGENT_KUBE_RESERVED_MEMORY",
     "AGENT_EVICTION_HARD_MEMORY", "AGENT_CADVISOR_HOUSEKEEPING_INTERVAL", "EXPERIMENT_NODE_LABEL",
-    "PROM_SCRAPE_INTERVAL", "PROM_RETENTION", "DUMMY_IMAGE",
+    "PROM_SCRAPE_INTERVAL", "PROM_RETENTION", "WORKLOAD_DATA_DIR", "WORKLOAD_DATA_NODE_DIR",
 ]
 
 
@@ -54,6 +54,28 @@ def cgroup_version() -> int:
     return 2 if Path("/sys/fs/cgroup/cgroup.controllers").exists() else 1
 
 
+def selinux_mode() -> str:
+    """'Enforcing' / 'Permissive' / 'Disabled', or 'absent' without SELinux tooling."""
+    return run("getenforce") or "absent"
+
+
+def node_security(name: str) -> dict | None:
+    """How the k3d node container is confined: privileged flag, Docker security options, and
+    the SELinux labels of its init process (k3s) and of a process started with `docker exec`
+    (container_runtime_t / spc_t on an SELinux host: unconfined, because k3d nodes are
+    privileged and Docker sets label=disable)."""
+    inspect = run_json("docker", "inspect", "--format",
+                       '{"privileged": {{json .HostConfig.Privileged}}, '
+                       '"security_opt": {{json .HostConfig.SecurityOpt}}}', name)
+    if inspect is None:
+        return None
+    init_label = run("docker", "exec", name, "cat", "/proc/1/attr/current")
+    exec_label = run("docker", "exec", name, "cat", "/proc/self/attr/current")
+    inspect["selinux_init_label"] = init_label.strip("\x00").strip() if init_label else None
+    inspect["selinux_exec_label"] = exec_label.strip("\x00").strip() if exec_label else None
+    return inspect
+
+
 def tool_versions() -> dict:
     kubectl = run_json("kubectl", "version", "--client", "-o", "json") or {}
     k3d = run("k3d", "version") or ""
@@ -84,6 +106,7 @@ def cluster_nodes() -> list[dict] | None:
             "taints": node["spec"].get("taints", []),
             "capacity": {k: node["status"]["capacity"][k] for k in ("cpu", "memory")},
             "allocatable": {k: node["status"]["allocatable"][k] for k in ("cpu", "memory")},
+            "security": node_security(node["metadata"]["name"]),
         }
         for node in nodes["items"]
     ]
@@ -108,6 +131,7 @@ def main() -> int:
             "architecture": platform.machine(),
             "cgroup_version": cgroup_version(),
             "is_wsl": "microsoft" in kernel.lower(),
+            "selinux": selinux_mode(),
         },
         "tools": tool_versions(),
         "pinned": {

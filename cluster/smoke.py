@@ -31,11 +31,13 @@ from scaler.prometheus import (
     parse_duration_seconds,
 )
 from scaler.runrecord import Run, pod_labels
+from scaler.spec import load_workflow
 
 ROOT = Path(__file__).resolve().parent.parent
 CONTAINER = "stress"
 STRATEGY = "smoke"
 STRESS_COMMAND = ["python", "/app/stress.py"]
+DUMMY_IMAGE = load_workflow(ROOT / "workloads" / "dummy").image
 # cAdvisor refreshes every ~5-8 s; give Prometheus time to scrape a Pod's last sample.
 METRICS_WAIT_SECONDS = 90
 WINDOW_SLACK = dt.timedelta(seconds=30)
@@ -88,7 +90,7 @@ def pod_manifest(case: Case, run_id: str, namespace: str, label_key: str, label_
             ],
             "containers": [{
                 "name": CONTAINER,
-                "image": os.environ["DUMMY_IMAGE"],
+                "image": DUMMY_IMAGE,
                 "imagePullPolicy": "Never",
                 # requests == limits: Guaranteed QoS (the init container matches it).
                 "resources": {"requests": resources, "limits": resources},
@@ -251,7 +253,7 @@ def main() -> int:
     label_key, label_value = os.environ["EXPERIMENT_NODE_LABEL"].split("=", 1)
     timeout = int(os.environ["SMOKE_POD_TIMEOUT_SECONDS"])
     step = parse_duration_seconds(os.environ["PROM_SCRAPE_INTERVAL"])
-    image = os.environ["DUMMY_IMAGE"]
+    image = DUMMY_IMAGE
 
     api = kube.api_client(os.environ["KUBE_CONTEXT"])
     prom = Prometheus(api, os.environ["MONITORING_NAMESPACE"], os.environ["PROM_SERVICE"])

@@ -93,6 +93,24 @@ else
   fail "not enough memory: server ${server_mib} MiB + agent ${agent_mib} MiB + headroom ${HOST_MEMORY_HEADROOM_MIB} MiB = ${needed_mib} MiB, but the host only has ${host_mib} MiB. Lower SERVER_MEMORY/AGENT_MEMORY in cluster/cluster.env."
 fi
 
+log "workload data"
+if [[ -d "${WORKLOAD_DATA_DIR}" ]]; then
+  ok "WORKLOAD_DATA_DIR ${WORKLOAD_DATA_DIR} exists (mounted read-only into the agent at ${WORKLOAD_DATA_NODE_DIR})"
+else
+  fail "WORKLOAD_DATA_DIR ${WORKLOAD_DATA_DIR} does not exist. Create it or set WORKLOAD_DATA_DIR in cluster/cluster.env."
+fi
+
+log "selinux"
+mode="$(selinux_mode)"
+case "${mode}" in
+  Enforcing) ok "SELinux is enforcing: data access relies on k3d's privileged nodes (label=disable), no relabel; verified on the agent below or after 'make up'" ;;
+  absent)    ok "SELinux not present" ;;
+  *)         ok "SELinux mode: ${mode}" ;;
+esac
+if cluster_exists && docker inspect "${AGENT_NODE}" >/dev/null 2>&1; then
+  if msg="$(check_agent_data_access)"; then ok "${msg}"; else fail "${msg}"; fi
+fi
+
 log "configuration"
 if [[ -n "${GRAFANA_ADMIN_PASSWORD:-}" ]]; then
   ok "GRAFANA_ADMIN_PASSWORD is set"

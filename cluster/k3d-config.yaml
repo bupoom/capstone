@@ -10,6 +10,12 @@ image: ${K3S_IMAGE}
 kubeAPI:
   hostIP: "127.0.0.1"
   hostPort: "${API_PORT}"
+# Workload data (databases, inputs): agent only, read-only. Pods mount
+# sub-directories of it with read-only hostPath volumes.
+volumes:
+  - volume: ${WORKLOAD_DATA_DIR}:${WORKLOAD_DATA_NODE_DIR}:ro
+    nodeFilters:
+      - agent:*
 options:
   k3d:
     wait: true

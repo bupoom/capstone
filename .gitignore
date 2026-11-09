@@ -22,3 +22,4 @@ cluster/cluster.env
 workloads/checkm2/checkm2_database/
 workloads/checkm2/bins/
 workloads/checkm2/synthetic_bins_for_scaling/
+workloads/checkm2/generated_bins/

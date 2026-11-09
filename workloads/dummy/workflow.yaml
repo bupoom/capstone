@@ -1,0 +1,27 @@
+# Dummy workload with known resource use (stress.py). A small DAG with dependencies, so
+# `make run WORKLOAD=dummy` exercises the engine's ordering. Schema: src/scaler/spec.py.
+name: dummy
+image: capstone/dummy-stress:0.1.0
+build:
+  args: [PYTHON_BASE_IMAGE]
+defaults:
+  resources: {cpu: "1", memory: 512Mi}
+  timeout_seconds: 300
+templates:
+  - name: stress
+    command: ["python", "/app/stress.py",
+              "--mem-mb", "{{params.mem_mb}}", "--cpu-seconds", "{{params.cpu_seconds}}",
+              "--hold-seconds", "{{params.hold_seconds}}"]
+tasks:
+  - name: small
+    template: stress
+    params: {mem_mb: 100, cpu_seconds: 5, hold_seconds: 10}
+  - name: medium
+    template: stress
+    dependencies: [small]
+    params: {mem_mb: 250, cpu_seconds: 10, hold_seconds: 10}
+  - name: large
+    template: stress
+    dependencies: [small]
+    params: {mem_mb: 400, cpu_seconds: 10, hold_seconds: 10}
+    resources: {cpu: "1", memory: 768Mi}

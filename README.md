@@ -22,6 +22,7 @@ make check          # first run creates cluster/cluster.env and fails: no Grafan
 $EDITOR cluster/cluster.env     # set GRAFANA_ADMIN_PASSWORD (required, no default)
 make up             # cluster + monitoring, prints Capacity/Allocatable per node
 make smoke          # builds the dummy image, runs 3 Pods, checks Prometheus
+make build WORKLOAD=checkm2     # needs the CheckM2 data first: workloads/checkm2/DATA.md
 make grafana        # http://localhost:3000   (foreground, Ctrl-C to stop)
 make prometheus     # http://localhost:9090
 make down           # delete everything
@@ -36,10 +37,11 @@ they never act on another cluster. For manual use:
 | Target | What it does |
 |---|---|
 | `make venv` | Create `.venv` and install the `scaler` package with its pinned dependencies (kubernetes, pyyaml, pandas, pyarrow) and the dev tools (pytest, ruff). |
-| `make check` | Verify tools and minimum versions, Docker Engine, cgroup v2, memory budget, required config. Warns on WSL and on Docker Desktop. |
+| `make check` | Verify tools and minimum versions, Docker Engine, cgroup v2, memory budget, `WORKLOAD_DATA_DIR`, SELinux (see below), required config. Warns on WSL and on Docker Desktop. |
 | `make up` | `check` → create the k3d cluster → namespaces → kube-prometheus-stack → wait until every Prometheus target is up → print node Capacity/Allocatable. Safe to run again. |
 | `make down` | Delete the cluster and any leftover k3d containers, volumes and network. Safe to run again. |
-| `make build-dummy` | Build the dummy workload image, `k3d image import` it, and record its identity in `runs/images/` (O6). |
+| `make build WORKLOAD=<name>` | Build `workloads/<name>/` (tag and build args from its `workflow.yaml`), check the agent's free disk against the `imagefs` eviction threshold, import the image into the **agent node only**, and record its identity in `runs/images/` (O6). |
+| `make build-dummy` | `make build WORKLOAD=dummy`. |
 | `make smoke` | `venv` + `build-dummy`, then run the three smoke Pods through the measurement layer (see below), export their metrics and clean them up. Every smoke run is a run with its own `runs/<run-id>/`. |
 | `make host-spec` | Write a JSON description of host + cluster to `runs/host-spec.json` (`OUT=path` to change). |
 | `make test` | Run pytest in `.venv`. |
@@ -51,9 +53,10 @@ they never act on another cluster. For manual use:
 ```
 cluster/        k3d config, versions.env, Helm values, scripts (+ stdlib-only Python helpers)
 config/         cluster.env.example (copied to cluster/cluster.env on first use)
-workloads/dummy stress.py, Dockerfile, README
-src/scaler/     measurement layer: wrapper (measure.sh), OOM/censoring rule, run record,
-                Kubernetes client helpers, Prometheus query + per-run export
+workloads/<name>/  one directory per workload (format below): dummy, checkm2
+src/scaler/     workload spec loader (spec.py); measurement layer: wrapper (measure.sh),
+                OOM/censoring rule, run record, Kubernetes client helpers, Prometheus
+                query + per-run export
 tests/          pytest
 runs/           outputs (gitignored)
 docs/prompts/   task prompts
@@ -75,7 +78,9 @@ cluster is created. To change them: edit `cluster/cluster.env`, `make down`,
 |---|---|
 | k3s | `rancher/k3s:v1.36.5-k3s1` |
 | kube-prometheus-stack chart | `92.3.0` |
-| Dummy workload base image | `python:3.14.8-slim-bookworm` |
+| Dummy workload base image | `python:3.14.8-slim-bookworm@sha256:44e000a0…` |
+| CheckM2 workload base image | `ubuntu:22.04@sha256:076e7bf8…`, Miniforge `26.9.4-2` (sha256-checked), conda env from `workloads/checkm2/conda-linux-64.lock` |
+| Python dependencies | `kubernetes==37.0.2`, `pyyaml==6.0.3`, `pandas==3.1.1`, `pyarrow==26.0.1` (in `pyproject.toml`) |
 | Dev tools | `pytest==9.1.1`, `ruff==0.17.0` (in `pyproject.toml`) |
 
 ## Cluster
@@ -102,6 +107,55 @@ The only other Pod on the agent is the node-exporter DaemonSet.
 
 Namespaces: `monitoring` (Prometheus, Grafana, exporters) and `experiments`
 (workload Pods).
+
+## Workloads
+
+A workload is a directory; adding one never requires editing `src/scaler/`.
+
+```
+workloads/<name>/
+  Dockerfile        built by `make build WORKLOAD=<name>`
+  workflow.yaml     tasks, command templates, dependencies, data mounts, default resources
+  features.py       optional: input file -> feature dict (pre-run, no workload execution)
+  tools/            optional: workload-specific helpers (e.g. input generators)
+  README.md
+```
+
+`workflow.yaml` reads like an Argo Workflow (tasks with `name`, `template`,
+`dependencies`), but it is our own schema (`src/scaler/spec.py`). It is
+validated on load, and every problem is reported at once with its location.
+A task can fan out over input files (`for_each: {volume, glob}`). Command templates use
+`{{item.path}}`, `{{item.name}}`, `{{item.stem}}`, `{{task.id}}` and
+`{{params.<key>}}`. `python -m scaler.spec check workloads/<name>` validates a spec.
+Examples: `workloads/checkm2/workflow.yaml` (flat fan-out over bins) and
+`workloads/dummy/workflow.yaml` (small DAG with dependencies).
+
+## Workload data and SELinux
+
+Large inputs (databases, input files) are not in git and not in images. They live
+under `WORKLOAD_DATA_DIR` (`cluster.env`; default `workloads/`, where the data
+folders are gitignored). It is mounted **read-only into the agent node only**
+at `WORKLOAD_DATA_NODE_DIR` (`/capstone-data`). Pods mount sub-directories of it
+with read-only `hostPath` volumes, as declared in `workflow.yaml`. The mount is set
+at cluster creation: after changing `WORKLOAD_DATA_DIR`, run `make down && make up`.
+Each workload's `DATA.md` says how to obtain and verify its data.
+
+**SELinux.** On an SELinux-enforcing host (e.g. Fedora), no relabelling and no
+`sudo` is needed. That is only because **k3d always runs its node containers
+privileged**: Docker then applies `label=disable`, so node processes run in
+unconfined domains (k3s as `container_runtime_t`, `docker exec` as `spc_t`) and can
+read the bind-mounted data. Ordinary containers could not: in Step 0 a plain
+`docker run` got `Permission denied` on the same folders. We add no SELinux bypass of our own.
+The rule in `docs/prompts/phase1.md` ("no `label=disable` / SELinux bypass in
+the cluster path") refers to bypasses we add, not to k3d's own design.
+- `make check` reports the SELinux mode. Once a cluster exists, `make check` and
+  `make up` verify that the agent is privileged with `label=disable` (when
+  enforcing) and can read the data directory, and fail clearly if not.
+- `host-spec` records the SELinux mode and each node's privileged flag, security
+  options and SELinux labels, so runs from SELinux and non-SELinux hosts can be told
+  apart.
+- To run a workload image with plain `docker run` on such a host, add
+  `--security-opt label=disable` to that test container yourself.
 
 ## Smoke test
 
@@ -198,8 +252,15 @@ censored: their anon peak is only a lower bound.
 - **Cluster helper scripts are stdlib-only Python** run by the host `python3`;
   nothing is installed into the system Python. The `scaler` package and
   `make smoke` use `.venv` (official `kubernetes` client, pandas/pyarrow).
-- **Dummy image is imported, not pulled** (`imagePullPolicy: Never`): no
-  registry needed.
+- **Workload images are imported into the agent only, not pulled**
+  (`imagePullPolicy: Never`): no registry needed. The pinned k3d (v5.9) has no
+  `image import --nodes`, so `make build` streams `docker save` into the
+  agent's containerd (`ctr -n k8s.io images import`). The 3 GB CheckM2 image
+  never lands on the server node (O19).
+- **Image identity is the agent's image ID**, recorded at import and checked
+  against the `imageID` each Pod ran. Docker's own image ID changes with every
+  rebuild, even when the content is the same (build attestations), so it is
+  recorded but not used for the check.
 - **`host-spec` records the host with every run**, including `is_wsl`, so runs
   from different hosts can never be mixed unnoticed.
 
