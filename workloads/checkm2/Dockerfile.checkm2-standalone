@@ -20,7 +20,7 @@ RUN curl -fsSL https://github.com/conda-forge/miniforge/releases/latest/download
 ENV PATH="/opt/conda/bin:$PATH"
 
 RUN conda create -n checkm2 -c conda-forge -c bioconda -y \
-    checkm2=1.0.2 diamond=2.0.4 python=3.11 && \
+    checkm2=1.0.2 diamond=2.0.4 python=3.8 && \
     conda clean -afy
 
 ENV PATH="/opt/conda/envs/checkm2/bin:$PATH"
