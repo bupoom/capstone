@@ -12,6 +12,11 @@ workloads/checkm2/
 
 The database is mounted read-only at `/database` at run time.
 
+> **Note:** the 100 files in `synthetic_bins_for_scaling/` are byte-identical
+> copies of the 4 real bins in `bins/` (25 copies each, mapping below). They add
+> queue depth, not new inputs: any dataset built from them has only 4 distinct
+> feature vectors.
+
 ## Verify
 
 ```bash
