@@ -17,6 +17,8 @@ cluster/cluster.env
 .env
 *.env.local
 
-# Real workloads stay out of git; only the dummy workload is tracked
-workloads/*
-!workloads/dummy/
+# Workload code is tracked; only large workload data stays out of git
+# (checksums and how to obtain it: workloads/<name>/DATA.md)
+workloads/checkm2/checkm2_database/
+workloads/checkm2/bins/
+workloads/checkm2/synthetic_bins_for_scaling/

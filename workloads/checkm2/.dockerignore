@@ -1,0 +1,4 @@
+checkm2_database/
+bins/
+synthetic_bins_for_scaling/
+*.md
