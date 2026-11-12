@@ -97,11 +97,12 @@ def task_views(
 class Engine:
     def __init__(self, *, workflow: Workflow, instances: list[TaskInstance], views: dict[str, TaskView],
                  strategy: Strategy, config: dict, cluster: Cluster, run: Run, namespace: str,
-                 node_label: tuple[str, str], data_node_dir: str,
+                 node_label: tuple[str, str], data_node_dir: str, data_dir: Path | None = None,
                  clock: Callable[[], dt.datetime] = utcnow):
         self.workflow, self.strategy, self.config = workflow, strategy, config
         self.cluster, self.run, self.namespace = cluster, run, namespace
         self.node_label, self.data_node_dir, self.clock = node_label, data_node_dir, clock
+        self.data_dir = data_dir            # host side of WORKLOAD_DATA_DIR (warm-up file sizes)
         self.states = {i.id: TaskState(i, views[i.id]) for i in instances}
         self.order = [i.id for i in instances]
         self.dependents: dict[str, list[str]] = {i.id: [] for i in instances}
@@ -270,7 +271,8 @@ class Engine:
             applied_cpu_millis=parse_cpu_millis(spec_res["cpu"]),
             applied_memory_bytes=parse_memory(spec_res["memory"]),
             enqueued_at=iso(s.enqueued_at), submitted_at=iso(submitted))
-        log_text = self.cluster.logs(name, podmod.CONTAINER) if pod is not None else ""
+        # Also for a Pod still running at the barrier deadline: its progress lines are kept.
+        log_text = self.cluster.logs(name, podmod.CONTAINER)
         (self.run.logs_dir / f"{name}.log").write_text(log_text)
         wrapper = parse_wrapper_output(log_text)
         if pod is not None:
@@ -342,7 +344,63 @@ class Engine:
                                                  "event": "Evicted", "pod": r.pod_name})
         self.strategy.observe(results)
 
+    # ------------------------------------------------------------------ warm-up
+
+    def warmup_bytes(self) -> int:
+        """Total size of the files under the workflow's warm-up volumes (host side)."""
+        if self.data_dir is None:
+            raise EngineError("the workflow has a warm-up but the engine was given no data dir")
+        total = 0
+        for name in self.workflow.warmup_volumes:
+            root = Path(self.data_dir) / self.workflow.volumes[name].data_path
+            total += sum(f.stat().st_size for f in root.rglob("*") if f.is_file())
+        return total
+
+    def warmup(self) -> None:
+        """Read the warm-up volumes into the page cache before round 1; abort the run on failure.
+
+        The Pod is terminal (and deleted) before round 1, so it never counts against free
+        Allocatable. Result: run.json `warmup` = {duration_s, bytes, pod_uid, status}.
+        """
+        from scaler import kube
+        size = self.warmup_bytes()
+        limit = size + parse_memory(self.config["engine"]["warmup_margin"])
+        free = self.cluster.capacity()
+        record = {"duration_s": None, "bytes": size, "pod_uid": None, "status": "failed"}
+        self.run.record["warmup"] = record
+        if limit > free[3]:
+            self.run.save()
+            raise EngineError(f"warm-up needs {limit // 2**20} MiB but only {free[3] // 2**20} MiB "
+                              "of Allocatable is free")
+        manifest = podmod.build_warmup_pod(
+            self.workflow, run_id=self.run.run_id, strategy=self.strategy.name, memory_bytes=limit,
+            namespace=self.namespace, node_label=self.node_label, data_node_dir=self.data_node_dir,
+            timeout_seconds=self.workflow.timeout_seconds)
+        submitted = self.clock()
+        created = self.cluster.create_pod(manifest)
+        name = created["metadata"]["name"]
+        record["pod_uid"] = created["metadata"]["uid"]
+        log.info("warm-up: reading %d MiB (Pod %s)", size // 2**20, name)
+        done, _ = self.cluster.wait({name}, self.workflow.timeout_seconds + self.grace)
+        pod = done.get(name)
+        if pod is not None:
+            term = kube.container_termination(pod, podmod.WARMUP_CONTAINER)
+            start, end = term["started_at"] or submitted, term["finished_at"] or self.clock()
+            record["duration_s"] = round((end - start).total_seconds(), 3)
+            record["status"] = ("succeeded" if term["exit_code"] == 0 and term["reason"] == "Completed"
+                                else "failed")
+            record["detail"] = {"reason": term["reason"], "exit_code": term["exit_code"],
+                                "pod_reason": term["pod_reason"]}
+        else:
+            record["status"] = "timeout"
+        self.cluster.delete_pod(name)
+        self.run.save()
+        if record["status"] != "succeeded":
+            raise EngineError(f"warm-up {record['status']}: {record.get('detail')}")
+
     def run_all(self) -> dict:
+        if self.workflow.warmup_volumes:
+            self.warmup()
         while self.ready():
             self.run_round()
         counts: dict[str, int] = {}

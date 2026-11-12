@@ -81,7 +81,7 @@ def main(argv: list[str] | None = None) -> int:
     eng = engine.Engine(workflow=workflow, instances=instances, views={i: v for i, (v, _) in views.items()},
                         strategy=strategy, config=config, cluster=cluster, run=run, namespace=namespace,
                         node_label=(label_key, label_value),
-                        data_node_dir=os.environ["WORKLOAD_DATA_NODE_DIR"])
+                        data_node_dir=os.environ["WORKLOAD_DATA_NODE_DIR"], data_dir=data_dir)
     started = dt.datetime.now(dt.UTC)
     status, summary = "failed", {}
     try:

@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scaler.spec import SpecError, expand, load_features, load_workflow, task_id
+from scaler.spec import SpecError, expand, load_features, load_posthoc, load_workflow, task_id
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -146,3 +146,42 @@ def test_features_loading(tmp_path):
         load_workflow(write(tmp_path / "three", base(features="feat.py")))
     assert load_features(load_workflow(d))("abc") == {"n": 3}
     assert load_features(load_workflow(write(tmp_path / "three", base()))) is None
+
+
+def test_hooks_are_optional_and_validated(tmp_path):
+    for sub in ("a", "b", "c", "d", "e"):
+        (tmp_path / sub).mkdir()
+    wf = load_workflow(write(tmp_path / "a", base()))
+    assert wf.warmup_volumes == () and wf.posthoc_file is None and load_posthoc(wf) is None
+    d = write(tmp_path / "b", base(warmup={"volumes": ["inputs"]}, posthoc="post.py"), name="wl")
+    assert any("posthoc: file 'post.py' not found" in p
+               for p in problems(tmp_path / "c", base(posthoc="post.py")))
+    (d / "post.py").write_text("def parse(log):\n    return {'lines': len(log.splitlines())}\n")
+    wf = load_workflow(d)
+    assert wf.warmup_volumes == ("inputs",)
+    assert load_posthoc(wf)("a\nb\n") == {"lines": 2}
+
+
+@pytest.mark.parametrize("warmup,expected", [
+    ({"volumes": ["out"]}, "'out' is not a data volume"),
+    ({"volumes": ["nope"]}, "'nope' is not a data volume"),
+    ({"volumes": []}, "must not be empty"),
+    ({"volumes": ["inputs", "inputs"]}, "listed twice"),
+    ({"volume": ["inputs"]}, "unknown key 'volume'"),
+    ({}, "missing required key 'volumes'"),
+])
+def test_warmup_validation(tmp_path, warmup, expected):
+    assert any(expected in p for p in problems(tmp_path, base(warmup=warmup))), warmup
+
+
+def test_posthoc_file_without_parse_is_an_error(tmp_path):
+    d = write(tmp_path, base(posthoc="post.py"))
+    (d / "post.py").write_text("x = 1\n")
+    with pytest.raises(SpecError, match="must define parse"):
+        load_posthoc(load_workflow(d))
+
+
+def test_checkm2_declares_warmup_and_posthoc():
+    wf = load_workflow(ROOT / "workloads" / "checkm2")
+    assert wf.warmup_volumes == ("database",) and wf.posthoc_file == "posthoc.py"
+    assert load_workflow(ROOT / "workloads" / "dummy").warmup_volumes == ()

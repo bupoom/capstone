@@ -1,5 +1,6 @@
 """Engine loop against a fake cluster: admission, deferral, retries, skip propagation, run files."""
 
+import dataclasses
 import json
 from pathlib import Path
 
@@ -8,9 +9,11 @@ import pytest
 from scaler import config as cfg
 from scaler.engine import Engine, EngineError, task_views
 from scaler.measurement import classify
+from scaler.pods import pod_name
 from scaler.runrecord import Run
 from scaler.spec import expand, load_workflow
 from scaler.strategy import Decision, NoAutoscaling, RoundPlan
+from scaler.units import parse_memory
 
 ROOT = Path(__file__).resolve().parent.parent
 MIB = 2**20
@@ -38,6 +41,7 @@ class FakeCluster:
     def __init__(self, script, alloc_mem=5691 * MIB, free_mem=5659 * MIB, alloc_cpu=8000, free_cpu=7900):
         self.script, self.cap = script, (alloc_cpu, alloc_mem, free_cpu, free_mem)
         self.created, self.deleted, self.waits, self.pods = [], [], [], {}
+        self.hung_logs = set()
 
     def capacity(self):
         return self.cap
@@ -56,20 +60,24 @@ class FakeCluster:
         for name in names:
             task, attempt = self.pods[name]
             res = self.script(task, attempt)
+            if res is None:                     # still running at the barrier deadline
+                continue
             pod = next(p for t, a, p in self.created if p["metadata"]["name"] == name)
             term = {"reason": res["reason"], "exitCode": res["exit"], "startedAt": "2026-11-13T12:00:10Z",
                     "finishedAt": "2026-11-13T12:05:00Z"}
             pod["status"] = {"phase": "Failed" if res["exit"] else "Succeeded", "reason": res["pod_reason"],
                              "conditions": [{"type": "PodScheduled", "status": "True",
                                              "lastTransitionTime": "2026-11-13T12:00:01Z"}],
-                             "containerStatuses": [{"name": "task", "image": "i", "imageID": "id",
+                             "containerStatuses": [{"name": pod["spec"]["containers"][0]["name"],
+                                                    "image": "i", "imageID": "id",
                                                     "state": {"terminated": term}}]}
             pod["_log"] = res["log"]
             done[name] = pod
-        return done, set()
+        return done, set(names) - set(done)
 
     def logs(self, name, container):
-        return next(p["_log"] for t, a, p in self.created if p["metadata"]["name"] == name and "_log" in p)
+        return next((p["_log"] for t, a, p in self.created if p["metadata"]["name"] == name and "_log" in p),
+                    "CAPSTONE_PEAK {\"anon_bytes\": 700000000}" if name in self.hung_logs else "")
 
     def delete_pod(self, name):
         self.deleted.append(name)
@@ -81,21 +89,28 @@ class FakeCluster:
         pass
 
 
-def make_engine(tmp_path, cluster, strategy=None, workload="checkm2", bins=4, overrides=()):
+def make_engine(tmp_path, cluster, strategy=None, workload="checkm2", bins=4, overrides=(), db_bytes=None):
     data = tmp_path / "data"
     if workload == "checkm2":
         (data / "checkm2" / "bins").mkdir(parents=True)
+        if db_bytes is not None:
+            db = data / "checkm2" / "checkm2_database" / "CheckM2_database"
+            db.mkdir(parents=True)
+            (db / "a.dmnd").write_bytes(b"x" * db_bytes)
+            (db / "b.json").write_bytes(b"y" * 10)
         for i in range(bins):
             (data / "checkm2" / "bins" / f"b{i}.fa").write_text(f">c\n{'ACGT' * (i + 1)}\n")
     config = cfg.load(ROOT, list(overrides))
     wf = load_workflow(ROOT / "workloads" / workload)
+    if db_bytes is None:                       # warm-up only in the tests that ask for it
+        wf = dataclasses.replace(wf, warmup_volumes=())
     instances = expand(wf, data)
     views = {i: v for i, (v, _) in task_views(instances, features=None, input_group=None).items()}
     run = Run.start(tmp_path, kind="run", workload=workload, strategy="test", collect_host_spec=False)
     strategy = strategy or NoAutoscaling(config["na"])
     return Engine(workflow=wf, instances=instances, views=views, strategy=strategy, config=config,
                   cluster=cluster, run=run, namespace="experiments", node_label=("workload", "experiment"),
-                  data_node_dir="/capstone-data"), run
+                  data_node_dir="/capstone-data", data_dir=data), run
 
 
 def lines(run, name):
@@ -296,3 +311,86 @@ def test_na_uses_resolved_resources_and_overrides(tmp_path):
     rows = lines(run, "attempts.jsonl")
     assert {r["decided_memory_bytes"] for r in rows} == {300 * MIB}
     assert {r["decided_cpu_millis"] for r in rows} == {500}
+
+
+# ------------------------------------------------------------------------------ barrier deadline
+
+
+def test_pod_still_running_at_the_barrier_deadline_is_a_timeout_and_not_retried(tmp_path):
+    cluster = FakeCluster(lambda t, a: None if t.endswith("b0") else ok())
+    eng, run = make_engine(tmp_path, cluster, bins=2)
+    cluster.hung_logs.add(pod_name(run.run_id, "assess-b0", 1))
+    summary = eng.run_all()
+    rows = {r["task_id"]: r for r in lines(run, "attempts.jsonl")}
+    assert rows["assess-b0"]["status"] == "timeout" and rows["assess-b0"]["pod_reason"] == "BarrierTimeout"
+    assert rows["assess-b0"]["task_status"] == "failed" and rows["assess-b0"]["failure_reason"] == "timeout"
+    assert rows["assess-b0"]["wrapper_peak_anon_max"] == 700000000      # log read from the live Pod
+    assert rows["assess-b1"]["status"] == "succeeded"
+    assert summary["task_status"] == {"failed": 1, "succeeded": 1}
+    assert len(rows) == 2 and len(cluster.deleted) == 2                  # the hung Pod is deleted
+    o = classify(rows["assess-b0"])
+    assert o.status == "timeout" and not o.censored and o.target_anon_peak_bytes is None
+
+
+# ------------------------------------------------------------------------------ input_group default
+
+
+def test_input_group_defaults_to_the_input_sha256_and_the_hook_overrides(tmp_path):
+    f = tmp_path / "a.fa"
+    f.write_text(">c\nACGT\n")
+    wf = load_workflow(ROOT / "workloads" / "checkm2")
+    data = tmp_path / "data"
+    (data / "checkm2" / "bins").mkdir(parents=True)
+    (data / "checkm2" / "bins" / "a.fa").write_text(">c\nACGT\n")
+    inst = expand(wf, data)
+    view, row = task_views(inst, features=None, input_group=None)["assess-a"]
+    assert view.input_group == view.input_sha256 == row["input_group"] == row["sha256"]
+    assert len(view.input_sha256) == 64
+    view2, _ = task_views(inst, features=None, input_group=lambda p: "g1")["assess-a"]
+    assert view2.input_group == "g1" and view2.input_sha256 == view.input_sha256
+
+
+# ------------------------------------------------------------------------------ warm-up
+
+
+def test_warmup_runs_before_round_one_and_is_recorded(tmp_path):
+    cluster = FakeCluster(lambda t, a: ok())
+    eng, run = make_engine(tmp_path, cluster, bins=2, db_bytes=3 * MIB)
+    eng.run_all()
+    first = cluster.created[0]
+    assert first[0] == "warmup" and first[1] == 0 and len(cluster.created) == 3
+    c = first[2]["spec"]["containers"][0]
+    assert c["resources"]["limits"] == c["resources"]["requests"]
+    assert parse_memory(c["resources"]["limits"]["memory"]) >= 3 * MIB + 10 + 256 * MIB   # files + margin
+    assert "find /database -type f -exec cat {} + > /dev/null" in c["command"][-1]
+    w = run.record["warmup"]
+    assert w["status"] == "succeeded" and w["pod_uid"] == "uid-0"
+    assert w["bytes"] == 3 * MIB + 10 and w["duration_s"] == 290.0
+    assert json.loads((run.dir / "run.json").read_text())["warmup"] == w
+    assert cluster.deleted[0] == first[2]["metadata"]["name"]
+    # the warm-up is not a task: no attempt row
+    assert [r["task_id"] for r in lines(run, "attempts.jsonl")] == ["assess-b0", "assess-b1"]
+
+
+def test_warmup_failure_aborts_the_run_before_any_task_pod(tmp_path):
+    cluster = FakeCluster(lambda t, a: err() if t == "warmup" else ok())
+    eng, run = make_engine(tmp_path, cluster, bins=2, db_bytes=MIB)
+    with pytest.raises(EngineError, match="warm-up failed"):
+        eng.run_all()
+    assert len(cluster.created) == 1 and run.record["warmup"]["status"] == "failed"
+    assert not lines(run, "attempts.jsonl")
+
+
+def test_warmup_that_does_not_fit_free_allocatable_aborts(tmp_path):
+    cluster = FakeCluster(lambda t, a: ok(), free_mem=2 * MIB)
+    eng, _ = make_engine(tmp_path, cluster, db_bytes=MIB)
+    with pytest.raises(EngineError, match="warm-up needs"):
+        eng.run_all()
+    assert not cluster.created
+
+
+def test_warmup_never_runs_for_a_workload_without_the_hook(tmp_path):
+    cluster = FakeCluster(lambda t, a: ok())
+    eng, run = make_engine(tmp_path, cluster, workload="dummy")
+    eng.run_all()
+    assert run.record["warmup"] is None and all(t != "warmup" for t, _, _ in cluster.created)

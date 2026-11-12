@@ -64,3 +64,29 @@ def test_command_runs_under_the_wrapper_and_attempt_is_labelled(tmp_path):
 def test_odd_sizes_are_written_in_bytes(tmp_path):
     assert build(tmp_path, mem=1229 * 2**20 + 1)["spec"]["containers"][0]["resources"]["limits"][
         "memory"] == str(1229 * 2**20 + 1)
+
+
+def test_warmup_pod_reads_the_listed_volumes_as_a_guaranteed_pod(tmp_path):
+    wf = load_workflow(ROOT / "workloads" / "checkm2")
+    pod = pods.build_warmup_pod(wf, run_id="20261113t120000z-abcd", strategy="na",
+                                memory_bytes=3 * 2**30, namespace="experiments",
+                                node_label=("workload", "experiment"), data_node_dir="/capstone-data",
+                                timeout_seconds=1800)
+    c = pod["spec"]["containers"][0]
+    assert pod["metadata"]["name"] == "20261113t120000z-abcd-warmup"
+    assert c["name"] == pods.WARMUP_CONTAINER
+    assert c["resources"]["requests"] == c["resources"]["limits"] == {"cpu": "1", "memory": "3072Mi"}
+    assert c["command"] == ["/bin/sh", "-c", "find /database -type f -exec cat {} + > /dev/null"]
+    assert pod["spec"]["volumes"] == [{"name": "database", "hostPath": {
+        "path": "/capstone-data/checkm2/checkm2_database", "type": "Directory"}}]
+    assert c["volumeMounts"] == [{"name": "database", "mountPath": "/database", "readOnly": True}]
+    assert "initContainers" not in pod["spec"] and pod["spec"]["nodeSelector"] == {"workload": "experiment"}
+    assert pod["metadata"]["labels"]["capstone/run-id"] == "20261113t120000z-abcd"
+
+
+def test_warmup_pod_needs_a_warmup_workflow():
+    import pytest
+    with pytest.raises(ValueError, match="no warmup"):
+        pods.build_warmup_pod(load_workflow(ROOT / "workloads" / "dummy"), run_id="r", strategy="na",
+                              memory_bytes=1, namespace="n", node_label=("a", "b"), data_node_dir="/d",
+                              timeout_seconds=1)

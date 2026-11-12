@@ -170,7 +170,8 @@ the engine and `make dataset` both call it, so they cannot disagree.
 - `input_group` — the leakage group of the input: the generator's `source_bins` for generated
   bins, the real-bin name for real and copy bins (matched by sha256), else `input_sha256`. It
   comes from an optional workload hook `input_group(path) -> str` in `features.py` (default:
-  sha256). Phase 2 must split train/test by it (enforcement is Phase 2).
+  sha256: byte-identical files then always share a group, so they cannot straddle a train/test
+  split, and without a hook nothing else is known about how inputs relate). Phase 2 must split train/test by it (enforcement is Phase 2).
 
 **Allowed nulls** (any other null fails `make dataset`):
 - `target_anon_peak_bytes`: when `status != succeeded`. `target_censor_bound_bytes`: when
@@ -222,12 +223,14 @@ What exists (this text now describes the code):
   in `runs/<run-id>/metrics/`.
 - **Smoke test (O1, O5):** run-id label, series by pod uid within the Pod's lifetime, swap == 0.
 
-**Follow-ups, to do in Step 3b before the gate run [r3, r3.1]:**
+**Follow-ups [r3, r3.1] — all done (classify in 3a, the rest in 3b):**
 - Wrapper: also record at exit `io.stat` `rbytes` (summed over devices) and `memory.stat`
-  `pgmajfault` and `workingset_refault_file` (warm-cache residency, A10).
+  `pgmajfault` and `workingset_refault_file` (warm-cache residency, A10); `null` where the kernel does not expose a counter. Added to the
+  final line as `io_rbytes`, `pgmajfault`, `workingset_refault_file`.
 - Export: add `container_memory_rss` to `EXPORT_METRICS` (Prometheus check, Step 5).
 - `run.json`: record at run start the CPU frequency governor (distinct values of
-  `/sys/devices/system/cpu/cpu*/cpufreq/scaling_governor`, null if absent) and `/proc/loadavg`.
+  `/sys/devices/system/cpu/cpu*/cpufreq/scaling_governor`, null if absent) and `/proc/loadavg`
+  (`run.json` keys `cpu_governor` (sorted list), `loadavg` (string)).
 - `classify`: implement the status table of the Dataset contract (read the Pod-level
   `status.reason` for `Evicted` / `DeadlineExceeded`), and set the censor bound from the applied
   limit. **[r3.1] Done in 3a.**
@@ -276,7 +279,7 @@ What exists (this text now describes the code):
   - These bins are not biologically realistic; they are valid only for studying resource use.
 
 ### Step 3 — Engine core (F6, F10, F12) — split in two [r3.1]
-**3a** = configuration, Pod builder, engine loop, admission, retries, run files, NA strategy,
+**3a and 3b are DONE.** **3a** = configuration, Pod builder, engine loop, admission, retries, run files, NA strategy,
 CLI. **3b** = warm-up and post-hoc hooks (and their `spec.py` validation), the Step 1
 follow-ups except `classify`. 3a runs without warm-up (`run.json` `warmup: null`).
 Package `src/scaler/`. Python `kubernetes` client; **watch** Pods, no polling via `kubectl`.
@@ -317,12 +320,16 @@ baseline and the VPA cold start. Params `na.cpu`, `na.memory` (NA) and `vpa.init
 warmup: {volumes: [database]}   # data volumes to read fully at run start
 posthoc: posthoc.py             # module with parse(log: str) -> dict, like features:
 ```
-- **Warm-up:** before round 1, one Pod on the agent (workload image, 1 CPU, Guaranteed, limit =
+- **Warm-up (3b, as built):** `spec.py` validates `warmup.volumes` (non-empty, no duplicates,
+  data volumes only) and `posthoc` (file exists, defines `parse`; `spec.load_posthoc`).
+  Before round 1, one Pod on the agent (workload image, 1 CPU, Guaranteed, limit =
   total file size under the listed volumes + `warmup_margin`, so its own limit does not evict
   what it reads) runs `find <mount> -type f -exec cat {} + > /dev/null` for each volume. Record in
-  `run.json` `warmup: {duration_s, bytes, pod_uid, status}`. A warm-up that does not succeed
-  aborts the run. The Pod is terminal before round 1 and is not counted against free Allocatable.
-- **Post-hoc:** for succeeded attempts, `make dataset` calls `parse(log)` on the saved log; keys
+  `run.json` `warmup: {duration_s, bytes, pod_uid, status, detail}` (`duration_s` = container
+  start to finish; `bytes` is measured on the host side). The Pod is `<run-id>-warmup`
+  (label `capstone/task-id=warmup`, attempt 0), is not a task and has no attempt row. A warm-up that does not succeed
+  aborts the run (also when it does not fit free Allocatable). The Pod is terminal before round 1 and is not counted against free Allocatable.
+- **Post-hoc (3b: hook and CheckM2 parser built; `make dataset` calls it in Step 5):** for succeeded attempts, `make dataset` calls `parse(log)` on the saved log; keys
   become `posthoc_<key>` columns. CheckM2's `posthoc.py` parses the `CHECKM2_REPORT\t` lines of
   `process_one_bin.sh`.
 
@@ -377,6 +384,9 @@ then `inject_wrapper`. The log and status are saved before the Pod is deleted. R
 4. Create the Pods.
 5. Barrier: watch until every Pod of the round is terminal (deadline = largest task timeout +
    `barrier_grace_seconds`; Pod-level `activeDeadlineSeconds` does the per-task timeout).
+   **[r3.1]** A Pod still running at the barrier deadline gets the engine-made `pod_reason`
+   `BarrierTimeout`, which `classify` maps to `timeout` (not retried); its log is still saved and
+   the Pod is deleted.
 6. Observe: one `TaskResult` per attempt (status from the Dataset contract table).
 7. **Retries [r3] (A3):** only `oom` is retried, as attempt `n+1`, while `n < max_attempts`; the
    strategy sizes the retry (NA: the same size; VPA: the bump). An `oom` on the last attempt →
@@ -404,7 +414,9 @@ class Strategy(Protocol):
     def plan_round(self, ctx: RoundContext) -> RoundPlan: ...
     def observe(self, results: list[TaskResult]) -> None: ...
 ```
-Strategies never call Kubernetes themselves. History is per run (no state across runs) in Phase 1.
+Strategies never call Kubernetes themselves. **[r3.1] A-10:** the VPA-analog reads only
+`ctx.history` (one source of truth, no private state; its `observe` is a no-op), so a strategy
+object can be rebuilt at any round and tests only need a history. History is per run (no state across runs) in Phase 1.
 
 Implement now:
 - **NA (No Autoscaling):** each task's resolved resources (CheckM2: `cpu=1`, `memory=2560Mi`),

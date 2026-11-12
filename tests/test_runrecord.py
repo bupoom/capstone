@@ -91,3 +91,27 @@ def test_run_lifecycle(tmp_path):
     with pytest.raises(FileExistsError):  # a run id is never reused
         Run.start(tmp_path, kind="test", workload="dummy", strategy="na",
                   run_id="20261110t083005z-0a1b", collect_host_spec=False)
+
+
+def test_cpu_governors_distinct_sorted_or_none(tmp_path):
+    from scaler.runrecord import cpu_governors
+    assert cpu_governors(tmp_path) is None
+    for i, gov in enumerate(["powersave", "performance", "powersave"]):
+        d = tmp_path / f"cpu{i}" / "cpufreq"
+        d.mkdir(parents=True)
+        (d / "scaling_governor").write_text(gov + "\n")
+    (tmp_path / "cpufreq").mkdir()                      # not a cpuN directory
+    assert cpu_governors(tmp_path) == ["performance", "powersave"]
+
+
+def test_loadavg(tmp_path):
+    from scaler.runrecord import read_loadavg
+    f = tmp_path / "loadavg"
+    f.write_text("0.52 0.40 0.31 1/812 12345\n")
+    assert read_loadavg(f) == "0.52 0.40 0.31 1/812 12345"
+    assert read_loadavg(tmp_path / "nope") is None
+
+
+def test_run_record_has_governor_and_loadavg_keys(tmp_path):
+    run = Run.start(tmp_path, kind="run", workload="w", strategy="s", collect_host_spec=False)
+    assert "cpu_governor" in run.record and "loadavg" in run.record

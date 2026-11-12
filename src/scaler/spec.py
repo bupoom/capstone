@@ -7,6 +7,8 @@ our own schema. Nothing here knows about any particular workload.
     image: <repo>:<tag>                 # built from workloads/<name>/Dockerfile by `make build`
     build: {args: [ENV_VAR, ...]}       # build args taken from versions.env / cluster.env
     features: features.py               # optional: input file -> feature dict
+    warmup: {volumes: [database]}       # optional: data volumes read fully at run start
+    posthoc: posthoc.py                 # optional: parse(log) -> dict of post-hoc outputs
     defaults:
       resources: {cpu: "1", memory: 2560Mi}
       timeout_seconds: 1800
@@ -95,6 +97,8 @@ class Workflow:
     templates: dict[str, list[str]]
     tasks: dict[str, Task]
     task_order: tuple[str, ...]       # topological order of task names
+    warmup_volumes: tuple[str, ...] = ()   # data volumes the warm-up Pod reads at run start
+    posthoc_file: str | None = None
 
 
 @dataclass(frozen=True)
@@ -196,7 +200,7 @@ def load_workflow(directory: Path) -> Workflow:
 
     chk = _Checker()
     top = chk.mapping(raw, "workflow", {"name", "image", "templates", "tasks"},
-                      {"build", "features", "defaults", "volumes"})
+                      {"build", "features", "defaults", "volumes", "warmup", "posthoc"})
 
     name = chk.string(top.get("name"), "name", NAME_RE, "lowercase letters, digits, '-'")
     if name and name != directory.name:
@@ -215,6 +219,12 @@ def load_workflow(directory: Path) -> Workflow:
         features_file = chk.string(features_file, "features")
         if features_file and not (directory / features_file).is_file():
             chk.add(f"features: file {features_file!r} not found in {directory}")
+
+    posthoc_file = top.get("posthoc")
+    if posthoc_file is not None:
+        posthoc_file = chk.string(posthoc_file, "posthoc")
+        if posthoc_file and not (directory / posthoc_file).is_file():
+            chk.add(f"posthoc: file {posthoc_file!r} not found in {directory}")
 
     defaults = chk.mapping(top.get("defaults", {}), "defaults", set(), {"resources", "timeout_seconds"})
     resources = chk.resources(defaults.get("resources", {"cpu": "1", "memory": "1Gi"}), "defaults.resources")
@@ -255,6 +265,18 @@ def load_workflow(directory: Path) -> Workflow:
         if vname in volumes:
             chk.add(f"{where}.name: duplicate volume {vname!r}")
         volumes[vname] = Volume(name=vname, mount_path=mount, data_path=data_path, scratch=bool(scratch))
+
+    warmup_volumes: list[str] = []
+    if "warmup" in top:
+        wu = chk.mapping(top["warmup"], "warmup", {"volumes"}, set())
+        warmup_volumes = chk.str_list(wu.get("volumes", []), "warmup.volumes")
+        if "volumes" in wu and not warmup_volumes:
+            chk.add("warmup.volumes: must not be empty")
+        for vn in warmup_volumes:
+            if vn not in volumes or volumes[vn].scratch:
+                chk.add(f"warmup.volumes: {vn!r} is not a data volume")
+        if len(set(warmup_volumes)) != len(warmup_volumes):
+            chk.add("warmup.volumes: a volume is listed twice")
 
     templates: dict[str, list[str]] = {}
     raw_templates = top.get("templates", [])
@@ -332,7 +354,8 @@ def load_workflow(directory: Path) -> Workflow:
         raise SpecError(path, chk.problems)
     return Workflow(name=name, directory=directory, image=image, build_args=tuple(build_args),
                     features_file=features_file, resources=resources, timeout_seconds=timeout,
-                    volumes=volumes, templates=templates, tasks=tasks, task_order=order)
+                    volumes=volumes, templates=templates, tasks=tasks, task_order=order,
+                    warmup_volumes=tuple(warmup_volumes), posthoc_file=posthoc_file)
 
 
 # ------------------------------------------------------------------ expansion
@@ -404,34 +427,45 @@ def expand(workflow: Workflow, data_dir: Path, input_glob: str | None = None) ->
     return [i for name in workflow.task_order for i in instances[name]]
 
 
+def _load_hook_module(workflow: Workflow, filename: str, tag: str):
+    path = workflow.directory / filename
+    spec = importlib.util.spec_from_file_location(f"capstone_{tag}_{workflow.name}", path)
+    if spec is None or spec.loader is None:
+        raise SpecError(path, [f"cannot import the {tag} file"])
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def load_features(workflow: Workflow) -> Callable[[Path], dict] | None:
     """The workload's `features(path) -> dict`, or None if it has no features file."""
     if workflow.features_file is None:
         return None
-    path = workflow.directory / workflow.features_file
-    spec = importlib.util.spec_from_file_location(f"capstone_features_{workflow.name}", path)
-    if spec is None or spec.loader is None:
-        raise SpecError(path, ["cannot import the features file"])
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    fn = getattr(module, "features", None)
+    fn = getattr(_load_hook_module(workflow, workflow.features_file, "features"), "features", None)
     if not callable(fn):
-        raise SpecError(path, ["the features file must define features(path) -> dict"])
+        raise SpecError(workflow.directory / workflow.features_file,
+                        ["the features file must define features(path) -> dict"])
     return fn
 
 
 def load_input_group(workflow: Workflow) -> Callable[[Path], str] | None:
-    """The optional `input_group(path) -> str` hook of the features file, else None."""
+    """The optional `input_group(path) -> str` hook of the features file, else None
+    (the engine then uses the input's sha256)."""
     if workflow.features_file is None:
         return None
-    path = workflow.directory / workflow.features_file
-    spec = importlib.util.spec_from_file_location(f"capstone_features_{workflow.name}", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    fn = getattr(module, "input_group", None)
+    fn = getattr(_load_hook_module(workflow, workflow.features_file, "features"), "input_group", None)
     return fn if callable(fn) else None
+
+
+def load_posthoc(workflow: Workflow) -> Callable[[str], dict] | None:
+    """The workload's `parse(log) -> dict`, or None if it has no posthoc file."""
+    if workflow.posthoc_file is None:
+        return None
+    fn = getattr(_load_hook_module(workflow, workflow.posthoc_file, "posthoc"), "parse", None)
+    if not callable(fn):
+        raise SpecError(workflow.directory / workflow.posthoc_file,
+                        ["the posthoc file must define parse(log: str) -> dict"])
+    return fn
 
 
 def main(argv: list[str] | None = None) -> int:

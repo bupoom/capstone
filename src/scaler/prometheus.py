@@ -22,6 +22,7 @@ MAX_POINTS = 10_000  # Prometheus refuses > 11,000 points per series in one quer
 EXPORT_METRICS = (
     "container_cpu_usage_seconds_total",
     "container_memory_working_set_bytes",
+    "container_memory_rss",
     "container_cpu_cfs_periods_total",
     "container_cpu_cfs_throttled_periods_total",
     "container_cpu_cfs_throttled_seconds_total",

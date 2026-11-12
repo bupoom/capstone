@@ -74,3 +74,65 @@ def build_pod(
         },
     }
     return inject_wrapper(pod, CONTAINER, list(instance.command))
+
+
+WARMUP_CONTAINER = "warmup"
+WARMUP_TASK_ID = "warmup"
+
+
+def warmup_pod_name(run_id: str) -> str:
+    return f"{run_id}-warmup"
+
+
+def build_warmup_pod(
+    workflow: Workflow,
+    *,
+    run_id: str,
+    strategy: str,
+    memory_bytes: int,
+    namespace: str,
+    node_label: tuple[str, str],
+    data_node_dir: str,
+    timeout_seconds: int,
+    cpu_millis: int = 1000,
+) -> dict:
+    """The warm-up Pod: reads every file of the workflow's warm-up volumes once (page cache).
+
+    Guaranteed QoS like every task Pod; `memory_bytes` is the files' total size plus a margin,
+    so the Pod's own limit does not evict what it reads. No measurement wrapper.
+    """
+    if not workflow.warmup_volumes:
+        raise ValueError(f"workflow {workflow.name!r} has no warmup volumes")
+    resources = {"cpu": format_cpu(cpu_millis), "memory": format_memory(memory_bytes)}
+    volumes, mounts, script = [], [], []
+    for name in workflow.warmup_volumes:
+        vol = workflow.volumes[name]
+        host = f"{data_node_dir.rstrip('/')}/{vol.data_path}"
+        volumes.append({"name": vol.name, "hostPath": {"path": host, "type": "Directory"}})
+        mounts.append({"name": vol.name, "mountPath": vol.mount_path, "readOnly": True})
+        script.append(f"find {vol.mount_path} -type f -exec cat {{}} + > /dev/null")
+    key, value = node_label
+    return {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {
+            "name": warmup_pod_name(run_id),
+            "namespace": namespace,
+            "labels": pod_labels(run_id, WARMUP_TASK_ID, 0, strategy),
+        },
+        "spec": {
+            "restartPolicy": "Never",
+            "activeDeadlineSeconds": timeout_seconds,
+            "nodeSelector": {key: value},
+            "tolerations": [{"key": key, "operator": "Equal", "value": value, "effect": "NoSchedule"}],
+            "volumes": volumes,
+            "containers": [{
+                "name": WARMUP_CONTAINER,
+                "image": workflow.image,
+                "imagePullPolicy": "Never",
+                "command": ["/bin/sh", "-c", " && ".join(script)],
+                "resources": {"requests": dict(resources), "limits": dict(resources)},
+                "volumeMounts": mounts,
+            }],
+        },
+    }

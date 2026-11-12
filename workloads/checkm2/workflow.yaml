@@ -5,6 +5,9 @@ image: capstone/checkm2:0.1.0
 build:
   args: [CHECKM2_BASE_IMAGE, MINIFORGE_VERSION, MINIFORGE_SHA256]
 features: features.py
+posthoc: posthoc.py
+# Read the CheckM2 database into the page cache before round 1, so every run starts warm.
+warmup: {volumes: [database]}
 defaults:
   # NA defaults from docs/prompts/phase1.md: largest real bin 2074 MiB anon + margin.
   resources: {cpu: "1", memory: 2560Mi}

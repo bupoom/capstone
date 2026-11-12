@@ -6,6 +6,7 @@ record (status "running", no finished_at).
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import json
 import os
@@ -99,6 +100,22 @@ def read_image_record(root: Path, image: str) -> dict | None:
         return None
 
 
+def cpu_governors(sys_cpu: Path = Path("/sys/devices/system/cpu")) -> list[str] | None:
+    """Distinct cpufreq scaling governors over all CPUs (sorted), or None if the host has none."""
+    found = set()
+    for f in sys_cpu.glob("cpu[0-9]*/cpufreq/scaling_governor"):
+        with contextlib.suppress(OSError):
+            found.add(f.read_text().strip())
+    return sorted(found) or None
+
+
+def read_loadavg(path: Path = Path("/proc/loadavg")) -> str | None:
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return None
+
+
 def host_spec(root: Path) -> dict | None:
     out = _run(sys.executable, str(root / "cluster" / "host_spec.py"), cwd=root)
     try:
@@ -169,6 +186,8 @@ class Run:
             "pod_image_ids": {},
             "config": config,
             "host_spec": host_spec(root) if collect_host_spec else None,
+            "cpu_governor": cpu_governors(),
+            "loadavg": read_loadavg(),
             "warmup": None,
             "attempts": 0,
             "metrics_export": None,

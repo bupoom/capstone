@@ -15,10 +15,14 @@ SHELLS = [s for s in (["dash"] if shutil.which("dash") else []) + [["bash", "--p
 
 
 def fake_cgroup(tmp_path: Path, *, anon: int = 123456, oom_kill: int = 0, memory_max: str = "268435456",
-                with_peak: bool = True) -> Path:
+                with_peak: bool = True, with_io: bool = True) -> Path:
     cg = tmp_path / "cg"
     cg.mkdir()
-    (cg / "memory.stat").write_text(f"anon {anon}\nfile 999\nkernel 5\n")
+    (cg / "memory.stat").write_text(f"anon {anon}\nfile 999\nkernel 5\npgmajfault 7\n"
+                                    "workingset_refault_file 11\n")
+    if with_io:
+        (cg / "io.stat").write_text("8:0 rbytes=1000 wbytes=5 rios=3 wios=1 dbytes=0 dios=0\n"
+                                    "259:0 rbytes=234 wbytes=0 rios=1 wios=0 dbytes=0 dios=0\n")
     (cg / "memory.events").write_text(f"low 0\nhigh 0\nmax 2\noom {oom_kill}\noom_kill {oom_kill}\n")
     (cg / "memory.max").write_text(memory_max + "\n")
     if with_peak:
@@ -99,3 +103,18 @@ def test_wrapper_has_no_obvious_bashisms():
     text = WRAPPER.read_text()
     for bashism in ("[[", "$(( ", "function ", "local ", "<<<", "${BASH", "declare ", "+=("):
         assert bashism not in text, bashism
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_io_and_residency_counters(tmp_path, shell):
+    r = run_wrapper(shell, fake_cgroup(tmp_path), "--", "true")
+    f = parse_wrapper_output(r.stdout).final
+    assert (f["io_rbytes"], f["pgmajfault"], f["workingset_refault_file"]) == (1234, 7, 11)
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_io_counters_are_null_when_the_kernel_does_not_expose_them(tmp_path, shell):
+    cg = fake_cgroup(tmp_path, with_io=False)
+    (cg / "memory.stat").write_text("anon 5\n")
+    f = parse_wrapper_output(run_wrapper(shell, cg, "--", "true").stdout).final
+    assert (f["io_rbytes"], f["pgmajfault"], f["workingset_refault_file"]) == (None, None, None)

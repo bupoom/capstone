@@ -109,3 +109,29 @@ def test_merge_repeats_with_copy_suffix_and_manifest_accumulates(tmp_path, bins)
     assert sum(len(c.seq) for c in merged) >= 500
     assert any(c.name.endswith("__copy2") for c in merged)
     assert len(list(csv.DictReader((out / "manifest.csv").open()))) == 2
+
+
+# ------------------------------------------------------------ posthoc.py
+
+posthoc = load(WL / "posthoc.py", "checkm2_posthoc")
+
+REPORT = (
+    "[INFO] Processing bin: x\n"
+    "CHECKM2_REPORT\tName\tCompleteness\tContamination\tTranslation_Table_Used\tAverage_Gene_Length"
+    "\tTotal_Coding_Sequences\tAdditional_Notes\n"
+    "CHECKM2_REPORT\tx\t13.43\t0.07\t11\t244.45\t595\tNone\n"
+    "[INFO] Done in 197s.\n"
+)
+
+
+def test_posthoc_parses_the_report_lines():
+    assert posthoc.parse(REPORT) == {
+        "completeness": 13.43, "contamination": 0.07, "translation_table_used": 11,
+        "average_gene_length": 244.45, "total_coding_sequences": 595, "additional_notes": None}
+
+
+def test_posthoc_finds_report_after_an_unterminated_wrapper_line_and_ignores_garbage():
+    assert posthoc.parse("CAPSTONE_PEAK {}" + REPORT)["total_coding_sequences"] == 595
+    assert posthoc.parse("") == {}
+    assert posthoc.parse("CHECKM2_REPORT\tName\tA\n") == {}                      # header only
+    assert posthoc.parse("CHECKM2_REPORT\tName\tA\nCHECKM2_REPORT\tx\n") == {}     # ragged row

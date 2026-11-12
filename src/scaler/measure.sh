@@ -9,6 +9,9 @@
 #
 #   CAPSTONE_MEASURE {"version":1,"exit_code":...,"anon_peak_bytes":...,...}
 #
+# The final line also holds warm-cache residency counters: io.stat rbytes (summed over devices),
+# memory.stat pgmajfault and workingset_refault_file (null where the kernel does not expose them).
+#
 # While the command runs it also prints `CAPSTONE_PEAK {"anon_bytes":N}` each time the sampled
 # maximum has grown by CAPSTONE_PEAK_STEP_BYTES. If the kernel kills the whole container
 # (Kubernetes sets memory.oom.group on cgroup v2), the final line is lost, but the last
@@ -45,6 +48,20 @@ one_value() {
         '' ) REPLY=null ;;
         *[!0-9]* ) REPLY="\"$REPLY\"" ;;
     esac
+}
+
+# io_rbytes FILE: set REPLY to rbytes summed over all devices of an io.stat file, or null.
+io_rbytes() {
+    REPLY=null
+    [ -r "$1" ] || return 0
+    _sum=0
+    _seen=0
+    while read -r _dev _rest; do
+        for _w in $_rest; do
+            case $_w in rbytes=*) _sum=$((_sum + ${_w#rbytes=})); _seen=1 ;; esac
+        done
+    done < "$1"
+    if [ "$_seen" = 1 ]; then REPLY=$_sum; fi
 }
 
 now_ns() {
@@ -85,6 +102,9 @@ one_value "$CG/memory.swap.peak"; swap_peak=$REPLY
 one_value "$CG/memory.max"; mem_max=$REPLY
 key_field "$CG/memory.events" oom; oom=$REPLY
 key_field "$CG/memory.events" oom_kill; oom_kill=$REPLY
+key_field "$CG/memory.stat" pgmajfault; pgmajfault=$REPLY
+key_field "$CG/memory.stat" workingset_refault_file; refault_file=$REPLY
+io_rbytes "$CG/io.stat"; io_rbytes=$REPLY
 key_field "$CG/cpu.stat" usage_usec; usage=$REPLY
 key_field "$CG/cpu.stat" user_usec; user=$REPLY
 key_field "$CG/cpu.stat" system_usec; system=$REPLY
@@ -93,7 +113,8 @@ key_field "$CG/cpu.stat" nr_throttled; throttled=$REPLY
 key_field "$CG/cpu.stat" throttled_usec; throttled_usec=$REPLY
 
 # Leading newline: the workload's last output line may lack one.
-printf '\nCAPSTONE_MEASURE {"version":1,"exit_code":%s,"wall_ns":%s,"anon_peak_bytes":%s,"samples":%s,"interval_s":"%s","memory_peak_bytes":%s,"swap_peak_bytes":%s,"memory_max":%s,"oom":%s,"oom_kill":%s,"usage_usec":%s,"user_usec":%s,"system_usec":%s,"nr_periods":%s,"nr_throttled":%s,"throttled_usec":%s}\n' \
+printf '\nCAPSTONE_MEASURE {"version":1,"exit_code":%s,"wall_ns":%s,"anon_peak_bytes":%s,"samples":%s,"interval_s":"%s","memory_peak_bytes":%s,"swap_peak_bytes":%s,"memory_max":%s,"oom":%s,"oom_kill":%s,"usage_usec":%s,"user_usec":%s,"system_usec":%s,"nr_periods":%s,"nr_throttled":%s,"throttled_usec":%s,"io_rbytes":%s,"pgmajfault":%s,"workingset_refault_file":%s}\n' \
     "$rc" "$wall" "$anon_max" "$samples" "$INTERVAL" "$mem_peak" "$swap_peak" "$mem_max" \
-    "$oom" "$oom_kill" "$usage" "$user" "$system" "$periods" "$throttled" "$throttled_usec"
+    "$oom" "$oom_kill" "$usage" "$user" "$system" "$periods" "$throttled" "$throttled_usec" \
+    "$io_rbytes" "$pgmajfault" "$refault_file"
 exit "$rc"
