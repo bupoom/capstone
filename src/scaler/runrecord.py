@@ -179,9 +179,13 @@ class Run:
     def save(self) -> None:
         _write_json_atomic(self.dir / "run.json", self.record)
 
+    def append(self, name: str, row: dict) -> None:
+        """Append one JSON line to runs/<run-id>/<name> (tasks.jsonl, decisions.jsonl, ...)."""
+        with (self.dir / name).open("a") as f:
+            f.write(json.dumps(row, sort_keys=False, default=str) + "\n")
+
     def add_attempt(self, attempt: dict) -> None:
-        with (self.dir / "attempts.jsonl").open("a") as f:
-            f.write(json.dumps(attempt, sort_keys=False) + "\n")
+        self.append("attempts.jsonl", attempt)
         self.record["attempts"] += 1
         image, image_id = attempt.get("image"), attempt.get("image_id")
         if image and image_id:

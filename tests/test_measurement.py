@@ -127,3 +127,59 @@ def test_nonzero_exit_without_oom_is_failed_not_censored():
     line = FINAL_OK.replace('"exit_code":0', '"exit_code":5')
     o = classify_attempt(termination_reason="Error", exit_code=5, wrapper=parse_wrapper_output(line))
     assert (o.status, o.censored) == ("failed", False)
+
+
+# ------------------------------------------------------------ classify(): the status table
+
+def raw(**kw):
+    base = {"termination_reason": "Completed", "exit_code": 0, "pod_reason": None,
+            "applied_memory_bytes": 400 * 2**20,
+            "wrapper_final": __import__("json").loads(FINAL_OK.removeprefix("CAPSTONE_MEASURE ")),
+            "wrapper_peak_anon_max": None}
+    base.update(kw)
+    return base
+
+
+def test_classify_succeeded_has_target_and_no_censor_bound():
+    from scaler.measurement import classify
+    o = classify(raw())
+    assert o.status == "succeeded" and not o.censored
+    assert o.target_anon_peak_bytes == 209715200 and o.target_censor_bound_bytes is None
+
+
+def test_classify_oom_is_censored_at_the_applied_limit_without_target():
+    from scaler.measurement import classify
+    o = classify(raw(termination_reason="OOMKilled", exit_code=137, wrapper_final=None,
+                     wrapper_peak_anon_max=300 * 2**20, applied_memory_bytes=1024 * 2**20))
+    assert o.status == "oom" and o.censored
+    assert o.target_anon_peak_bytes is None and o.target_censor_bound_bytes == 1024 * 2**20
+    assert o.anon_peak_bytes == 300 * 2**20 and o.anon_peak_source == "wrapper_progress"
+
+
+def test_classify_oom_kill_counter_wins_over_exit_zero():
+    from scaler.measurement import classify
+    final = dict(raw()["wrapper_final"], oom_kill=1)
+    assert classify(raw(wrapper_final=final)).status == "oom"
+
+
+def test_classify_pod_level_reasons():
+    from scaler.measurement import classify
+    ev = classify(raw(termination_reason=None, exit_code=None, wrapper_final=None, pod_reason="Evicted"))
+    to = classify(raw(termination_reason="Error", exit_code=137, wrapper_final=None,
+                      pod_reason="DeadlineExceeded"))
+    assert (ev.status, ev.censored, ev.target_censor_bound_bytes) == ("evicted", False, None)
+    assert (to.status, to.target_anon_peak_bytes) == ("timeout", None)
+
+
+def test_classify_oom_precedes_evicted_and_timeout_and_other_failures_are_failed():
+    from scaler.measurement import classify
+    assert classify(raw(termination_reason="OOMKilled", pod_reason="DeadlineExceeded")).status == "oom"
+    assert classify(raw(termination_reason="Error", exit_code=1, wrapper_final=None)).status == "failed"
+    assert classify(raw(pod_reason="BarrierTimeout", termination_reason=None, exit_code=None,
+                        wrapper_final=None)).status == "timeout"
+
+
+def test_classify_succeeded_without_wrapper_line_has_no_target():
+    from scaler.measurement import classify
+    o = classify(raw(wrapper_final=None, wrapper_peak_anon_max=5))
+    assert o.status == "succeeded" and o.target_anon_peak_bytes is None

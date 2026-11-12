@@ -4,7 +4,9 @@
 > `docs/reviews/2026-11-10-phase1-spec-rev2/consolidated_review_report.md` (A1–A14 here; A15–A17
 > and the nits are listed under Step 6) and the owner's decisions on SELinux and the VPA
 > criterion. Where the Step 1–2 code was the better design, the text now describes the code.
-> Changes from revision 2 are marked **[r3]**, changes from revision 1 **[r2]**.
+> Changes from revision 2 are marked **[r3]**, changes from revision 1 **[r2]**. Decisions after the
+> rev 3 review are marked **[r3.1]** (raw-fact attempt records, `<section>.<key>` params, engine-only
+> admission, Step 3 split).
 > Step 0 numbers: `docs/methodology/step0-findings.md`.
 
 ## Context
@@ -143,7 +145,15 @@ Kubernetes quantity strings (`2560Mi`) appear only in config and Pod manifests.
 
 Each task also gets a final `task_status` (`succeeded` / `failed` / `unschedulable` /
 `skipped_upstream_failed`) and, when failed, `failure_reason` (`max_attempts` / `evicted` /
-`timeout` / `error` / `bump_exceeds_allocatable`).
+`timeout` / `error` / `bump_exceeds_allocatable`). **[r3.1]** `task_status` is written on a task's
+last attempt record only; `failure_reason` is null unless the task failed, and either may be null
+for a succeeded task (the attempt `status` already says it).
+
+**Attempt records store raw facts [r3.1].** `attempts.jsonl` holds what was observed, not derived
+labels: wrapper final JSON, last `CAPSTONE_PEAK`, container termination (reason, exit code),
+Pod phase and `status.reason`, decided and applied resources, timestamps. ONE function,
+`measurement.classify(raw)`, maps them to `status`, `censored`, the target and the censor bound;
+the engine and `make dataset` both call it, so they cannot disagree.
 
 **Column roles by prefix.**
 - `pre_*` — pre-run input features, exactly `features.FEATURE_NAMES` prefixed. The **only**
@@ -175,6 +185,8 @@ Each task also gets a final `task_status` (`succeeded` / `failed` / `unschedulab
   says which one was used).
 - `diag_termination_reason` / `diag_exit_code`: when the container never terminated (evicted
   before start).
+- `failure_reason`: unless the task failed; `task_status`: on attempt records that are not the
+  task's last [r3.1].
 - `posthoc_*`: when `status != succeeded`. `diag_manifest_*`: inputs not listed in a generator
   `manifest.csv` (real and copy bins).
 - `pre_*`: never null (feature errors abort the run at start); absent when the workload has no
@@ -210,15 +222,15 @@ What exists (this text now describes the code):
   in `runs/<run-id>/metrics/`.
 - **Smoke test (O1, O5):** run-id label, series by pod uid within the Pod's lifetime, swap == 0.
 
-**Follow-ups, to do in Step 3 before the gate run [r3]:**
+**Follow-ups, to do in Step 3b before the gate run [r3, r3.1]:**
 - Wrapper: also record at exit `io.stat` `rbytes` (summed over devices) and `memory.stat`
   `pgmajfault` and `workingset_refault_file` (warm-cache residency, A10).
 - Export: add `container_memory_rss` to `EXPORT_METRICS` (Prometheus check, Step 5).
 - `run.json`: record at run start the CPU frequency governor (distinct values of
   `/sys/devices/system/cpu/cpu*/cpufreq/scaling_governor`, null if absent) and `/proc/loadavg`.
-- `classify_attempt`: implement the status table of the Dataset contract (read the Pod-level
+- `classify`: implement the status table of the Dataset contract (read the Pod-level
   `status.reason` for `Evicted` / `DeadlineExceeded`), and set the censor bound from the applied
-  limit.
+  limit. **[r3.1] Done in 3a.**
 
 ### Step 2 — Workload spec, data mounts, input variety — **DONE** (commit a9124d4) [r3]
 ```
@@ -263,12 +275,16 @@ What exists (this text now describes the code):
     merges, 18 with repeated contigs); command and manifest in `DATA.md`.
   - These bins are not biologically realistic; they are valid only for studying resource use.
 
-### Step 3 — Engine core (F6, F10, F12)
+### Step 3 — Engine core (F6, F10, F12) — split in two [r3.1]
+**3a** = configuration, Pod builder, engine loop, admission, retries, run files, NA strategy,
+CLI. **3b** = warm-up and post-hoc hooks (and their `spec.py` validation), the Step 1
+follow-ups except `classify`. 3a runs without warm-up (`run.json` `warmup: null`).
 Package `src/scaler/`. Python `kubernetes` client; **watch** Pods, no polling via `kubectl`.
 
 **Configuration [r3] (A6).** One source for engine and strategy settings:
-`config/strategies.yaml` (in git, defaults below), overridden by `--param k=v` (repeatable) or
-`make run PARAMS="k=v k2=v2"`. Keys are checked: an unknown key is an error. The resolved values
+`config/strategies.yaml` (in git, defaults below), overridden by `--param <section>.<key>=v`
+(repeatable) or `make run PARAMS="engine.max_attempts=1 na.memory=3Gi"` **[r3.1]**. Keys are
+checked: an unknown key is an error. The resolved values
 are snapshotted in `run.json` (`config.engine`, `strategy.params`).
 ```yaml
 engine:
@@ -276,7 +292,9 @@ engine:
   warmup_margin: 256Mi         # warm-up Pod limit = sum of volume file sizes + margin
   barrier_grace_seconds: 120   # added to the largest task timeout of a round
 na:
-  parallelism: 2               # cpu/memory: the task's resolved workflow resources
+  parallelism: 2
+  cpu: null                    # null = the task's resolved workflow resources [r3.1]
+  memory: null
 vpa:
   percentile: 0.90
   margin: 0.15
@@ -285,13 +303,14 @@ vpa:
   oom_bump_factor: 1.2
   oom_bump_min: 100Mi
   max_parallelism: 8
+  initial_memory: null         # null = resolved workflow resources [r3.1]
 checks:
   prom_rss_tolerance: {abs: 128Mi, rel: 0.05}
 ```
 A task's *resolved resources* = its `resources:` in `workflow.yaml`, else `defaults.resources`
 (CheckM2: 1 CPU, 2560Mi; per-task timeout = `defaults.timeout_seconds`, 1800 s). This is the NA
-baseline and the VPA cold start. Params `cpu=` / `memory=` (NA) and `initial_memory=` (VPA)
-override it for every task.
+baseline and the VPA cold start. Params `na.cpu`, `na.memory` (NA) and `vpa.initial_memory`
+(VPA) override it for every task.
 
 **Workflow hooks [r3] (A5),** optional, workload-agnostic, validated by `spec.py`:
 ```yaml
@@ -344,11 +363,12 @@ then `inject_wrapper`. The log and status are saved before the Pod is deleted. R
 **Round loop.**
 1. `ready` = tasks whose dependencies succeeded and that are not running or finished, plus OOM
    tasks waiting for their next attempt.
-2. `plan = strategy.plan_round(ctx)`; measure its latency. An empty plan while tasks are ready
+2. `plan = strategy.plan_round(ctx)`; measure its latency. **[r3.1]** The plan is ordered
+   decisions plus a *requested* parallelism; only the engine decides what fits. An empty plan while tasks are ready
    is an engine error (the run aborts; it never spins).
 3. **Admission [r3] (A4)** against **free** Allocatable = agent Allocatable − requests of all
-   non-terminal Pods on the agent (node-exporter, a running warm-up Pod, anything else). Decisions
-   are taken in plan order up to `parallelism`:
+   non-terminal Pods on the agent (node-exporter, a running warm-up Pod, anything else). The engine
+   admits decisions in plan order, up to the requested `parallelism`, while they fit:
    - a decision larger than free Allocatable on its own → first attempt: `unschedulable`, no Pod;
      a retry: task `failed` with `failure_reason = bump_exceeds_allocatable`, no Pod;
    - a decision that fits alone but not in what is left of this round → **deferred** to the next
@@ -415,7 +435,7 @@ real Kubernetes autoscaler.
 `make dataset RUN=<id>` writes `runs/<id>/dataset.parquet` + CSV, one row per attempt record in
 `attempts.jsonl`, with the columns of the Dataset contract. `RUNS="<id> <id> ..."` (space
 separated) merges runs into `runs/datasets/<OUT>.parquet`. `host_spec_id` = first 12 hex of the
-sha256 of the run's canonical host-spec JSON. `diag_throttled_ratio = nr_throttled / nr_periods`.
+sha256 of the run's canonical host-spec JSON without `generated_at`, git fields and load [r3.1]. `diag_throttled_ratio = nr_throttled / nr_periods`.
 
 Automatic checks (each failure names the rows and the rule; `make dataset` exits non-zero) [r3]:
 - Row count == records in `attempts.jsonl`; rows with a `pod_uid` == `launched` lines in
@@ -450,9 +470,9 @@ lower NA parallelism).
 1. NA over the 100 copy bins (`INPUT='synthetic_bins_for_scaling/*.fa'`) → 25 repeats per real
    bin = run-to-run variation (~3.5 h at ~200–310 s per task).
 2. NA over the 60 generated bins (`INPUT='generated_bins/default/syn_*.fa'`) at `memory=2560Mi`
-   (the NA default), parallelism 2, `PARAMS="max_attempts=1"` so an OOM is not repeated at the same
+   (the NA default), parallelism 2, `PARAMS="engine.max_attempts=1"` so an OOM is not repeated at the same
    size. Bins that OOM are re-run once, in a second run over just those bins with
-   `PARAMS="memory=3Gi max_attempts=1"`. Estimate ~3.6 h (up to 676 s per task) [r3].
+   `PARAMS="na.memory=3Gi engine.max_attempts=1"`. Estimate ~3.6 h (up to 676 s per task) [r3].
 3. VPA-analog over the 100 copy bins, to show the strategy working end to end.
 
 ### Step 6 — Docs
@@ -479,11 +499,11 @@ Also, deferred here from the rev 2 review [r3]:
 - `make smoke` still passes; the O1 scenario (re-run within 30 min) no longer passes falsely.
 - The gate run passes (Step 5) [r3]; every task appears exactly once per attempt; the decision log
   has a reason for every decision.
-- Forced OOM [r3]: `make run WORKLOAD=checkm2 STRATEGY=vpa PARAMS="initial_memory=1Gi"
+- Forced OOM [r3]: `make run WORKLOAD=checkm2 STRATEGY=vpa PARAMS="vpa.initial_memory=1Gi"
   INPUT='bins/semibin2_*.fa'` → attempt 1 is `oom` (detected by the Step 1 rule), its row is
   censored with bound 1 GiB, attempt 2 is sized `max(1.2 × 1024, 1024 + 100)` → 1229 MiB, and
-  the run ends within `max_attempts`. The same with `STRATEGY=na PARAMS="memory=1Gi
-  max_attempts=2"` → two `oom` rows at 1 GiB, task `failed` (`max_attempts`).
+  the run ends within `max_attempts`. The same with `STRATEGY=na PARAMS="na.memory=1Gi
+  engine.max_attempts=2"` → two `oom` rows at 1 GiB, task `failed` (`max_attempts`).
 - `STRATEGY=vpa` run (collection run 3) completes; after `min_samples` uncensored results, its
   decided memory is below NA's, and parallelism equals the number of tasks that fit in free
   Allocatable at the decided size [r3].

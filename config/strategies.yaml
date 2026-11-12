@@ -1,0 +1,22 @@
+# Engine and strategy settings (one source). Override per run with
+#   make run ... PARAMS="engine.max_attempts=1 na.memory=3Gi"      (or --param section.key=value)
+# Unknown keys are errors. null = the workload's resolved resources (workflow.yaml).
+engine:
+  max_attempts: 3              # total attempts per task, first one included
+  warmup_margin: 256Mi         # warm-up Pod limit = sum of volume file sizes + margin (Step 3b)
+  barrier_grace_seconds: 120   # added to the largest task timeout of a round
+na:
+  parallelism: 2
+  cpu: null
+  memory: null
+vpa:
+  percentile: 0.90
+  margin: 0.15
+  half_life_hours: 24
+  min_samples: 5
+  oom_bump_factor: 1.2
+  oom_bump_min: 100Mi
+  max_parallelism: 8
+  initial_memory: null
+checks:
+  prom_rss_tolerance: {abs: 128Mi, rel: 0.05}

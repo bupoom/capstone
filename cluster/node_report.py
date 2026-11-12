@@ -7,8 +7,11 @@ a missing kube-reserved / eviction threshold is obvious.
 import json
 import os
 import sys
+from pathlib import Path
 
-from kube_units import mib, parse_docker_memory, parse_memory
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))  # stdlib-only module
+
+from scaler.units import mib, parse_docker_memory, parse_memory  # noqa: E402
 
 
 def main() -> int:

@@ -1,4 +1,4 @@
-import kube_units
+from scaler import units as kube_units
 
 
 def test_parse_memory():

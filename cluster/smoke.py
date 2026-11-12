@@ -21,7 +21,6 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from kube_units import parse_memory
 from scaler import kube
 from scaler.measurement import classify_attempt, inject_wrapper, parse_wrapper_output
 from scaler.prometheus import (
@@ -32,6 +31,7 @@ from scaler.prometheus import (
 )
 from scaler.runrecord import Run, pod_labels
 from scaler.spec import load_workflow
+from scaler.units import parse_memory
 
 ROOT = Path(__file__).resolve().parent.parent
 CONTAINER = "stress"

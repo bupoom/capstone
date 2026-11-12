@@ -420,6 +420,20 @@ def load_features(workflow: Workflow) -> Callable[[Path], dict] | None:
     return fn
 
 
+def load_input_group(workflow: Workflow) -> Callable[[Path], str] | None:
+    """The optional `input_group(path) -> str` hook of the features file, else None."""
+    if workflow.features_file is None:
+        return None
+    path = workflow.directory / workflow.features_file
+    spec = importlib.util.spec_from_file_location(f"capstone_features_{workflow.name}", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    fn = getattr(module, "input_group", None)
+    return fn if callable(fn) else None
+
+
 def main(argv: list[str] | None = None) -> int:
     """Small CLI for the shell scripts: `python -m scaler.spec <check|image|build-args> <workload dir>`."""
     import argparse

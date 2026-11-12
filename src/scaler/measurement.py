@@ -5,7 +5,10 @@ Everything here is pure (no cluster access) so it can be unit-tested with fixtur
 Rules (docs/prompts/phase1.md, Step 1):
 - An attempt is OOM if the cgroup's memory.events `oom_kill` > 0 OR Kubernetes reports the
   termination reason `OOMKilled`. A missing wrapper line is NOT an OOM signal by itself.
-- OOM attempts are censored: their anon peak is only a lower bound of the true need.
+- OOM attempts are censored: their anon peak is only a lower bound of the true need; the censor
+  bound is the applied memory limit (the true need is at least that).
+- Pod-level `status.reason` Evicted / DeadlineExceeded give the `evicted` / `timeout` statuses.
+- `classify(raw)` is the ONE mapping from stored raw facts to status (engine and `make dataset`).
 - The anon peak of a censored attempt is the wrapper's final value if it printed one, else the
   highest `CAPSTONE_PEAK` progress line (the container was killed as a group), else unknown.
 - CPU time comes from the wrapper; without a wrapper line it falls back to Prometheus, flagged.
@@ -24,6 +27,7 @@ WRAPPER_PATH = "/capstone/measure.sh"
 WRAPPER_VOLUME = "capstone-measure"
 WRAPPER_INIT_CONTAINER = "capstone-measure-init"
 OOM_REASON = "OOMKilled"
+BARRIER_TIMEOUT = "BarrierTimeout"   # engine-made pod_reason: the Pod outlived the round deadline
 
 
 def wrapper_script() -> str:
@@ -123,7 +127,7 @@ def parse_wrapper_output(log: str) -> WrapperOutput:
 
 @dataclass(frozen=True)
 class AttemptOutcome:
-    status: str                      # "succeeded" | "oom" | "failed"
+    status: str                      # "succeeded" | "oom" | "evicted" | "timeout" | "failed"
     oom: bool
     oom_signals: tuple[str, ...]     # subset of ("oom_kill", "k8s_reason")
     censored: bool
@@ -140,6 +144,9 @@ class AttemptOutcome:
     nr_throttled: int | None
     throttled_seconds: float | None
     swap_peak_bytes: int | None
+    pod_reason: str | None = None
+    target_anon_peak_bytes: int | None = None       # succeeded only, from the wrapper's final line
+    target_censor_bound_bytes: int | None = None    # oom only: the applied memory limit
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -157,6 +164,8 @@ def classify_attempt(
     exit_code: int | None,
     wrapper: WrapperOutput,
     prometheus_cpu_seconds: float | None = None,
+    pod_reason: str | None = None,
+    applied_memory_bytes: int | None = None,
 ) -> AttemptOutcome:
     final = wrapper.final or {}
     has_line = wrapper.final is not None
@@ -190,6 +199,10 @@ def classify_attempt(
     code = wrapper_exit if wrapper_exit is not None else exit_code
     if oom:
         status = "oom"
+    elif pod_reason == "Evicted":
+        status = "evicted"
+    elif pod_reason in ("DeadlineExceeded", BARRIER_TIMEOUT):
+        status = "timeout"
     elif code == 0 and termination_reason in (None, "Completed"):
         status = "succeeded"
     else:
@@ -214,4 +227,25 @@ def classify_attempt(
         nr_throttled=_int_or_none(final.get("nr_throttled")),
         throttled_seconds=None if throttled_usec is None else throttled_usec / 1e6,
         swap_peak_bytes=_int_or_none(final.get("swap_peak_bytes")),
+        pod_reason=pod_reason,
+        target_anon_peak_bytes=anon if status == "succeeded" and anon_src == "wrapper" else None,
+        target_censor_bound_bytes=applied_memory_bytes if oom else None,
+    )
+
+
+def classify(raw: dict) -> AttemptOutcome:
+    """Status, censoring and target from the raw facts stored in an attempt record.
+
+    Keys (all optional): wrapper_final (the CAPSTONE_MEASURE dict), wrapper_peak_anon_max (last
+    CAPSTONE_PEAK value), termination_reason, exit_code, pod_reason, applied_memory_bytes,
+    prom_cpu_seconds.
+    """
+    return classify_attempt(
+        termination_reason=raw.get("termination_reason"),
+        exit_code=raw.get("exit_code"),
+        wrapper=WrapperOutput(final=raw.get("wrapper_final"),
+                              progress_anon_max=raw.get("wrapper_peak_anon_max")),
+        prometheus_cpu_seconds=raw.get("prom_cpu_seconds"),
+        pod_reason=raw.get("pod_reason"),
+        applied_memory_bytes=raw.get("applied_memory_bytes"),
     )

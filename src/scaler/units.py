@@ -25,3 +25,20 @@ def parse_docker_memory(size: str) -> int:
 
 def mib(num_bytes: int) -> float:
     return num_bytes / 2**20
+
+
+def parse_cpu_millis(quantity: str | int | float) -> int:
+    """Millicores for a CPU quantity such as '1', '0.5' or '250m'."""
+    text = str(quantity)
+    if text.endswith("m"):
+        return int(text[:-1])
+    return round(float(text) * 1000)
+
+
+def format_cpu(millis: int) -> str:
+    return str(millis // 1000) if millis % 1000 == 0 else f"{millis}m"
+
+
+def format_memory(num_bytes: int) -> str:
+    """A Kubernetes quantity for a byte count (whole MiB when exact, else plain bytes)."""
+    return f"{num_bytes // 2**20}Mi" if num_bytes % 2**20 == 0 else str(num_bytes)

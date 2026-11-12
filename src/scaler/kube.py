@@ -104,6 +104,7 @@ def container_termination(pod: dict, container: str) -> dict:
                       if c["type"] == "PodScheduled" and c.get("status") == "True"), None)
     return {
         "phase": status.get("phase"),
+        "pod_reason": status.get("reason"),
         "reason": term.get("reason"),
         "exit_code": term.get("exitCode"),
         "node": pod.get("spec", {}).get("nodeName"),
@@ -115,3 +116,88 @@ def container_termination(pod: dict, container: str) -> dict:
         "started_at": _parse_time(term.get("startedAt")),
         "finished_at": _parse_time(term.get("finishedAt")),
     }
+
+
+def get_node(api: client.ApiClient, name: str) -> dict:
+    return to_dict(api, client.CoreV1Api(api).read_node(name))
+
+
+def node_allocatable(node: dict) -> tuple[int, int]:
+    """(millicores, bytes) of a node's Allocatable."""
+    from scaler.units import parse_cpu_millis, parse_memory
+    alloc = node["status"]["allocatable"]
+    return parse_cpu_millis(alloc["cpu"]), parse_memory(alloc["memory"])
+
+
+def node_memory_pressure(node: dict) -> bool:
+    return any(c["type"] == "MemoryPressure" and c["status"] == "True"
+               for c in node.get("status", {}).get("conditions") or [])
+
+
+def pod_requests(pod: dict) -> tuple[int, int]:
+    """(millicores, bytes) a Pod holds on its node: the larger of sum(containers) and the largest
+    init container (the scheduler's rule; Pod overhead is not used here)."""
+    from scaler.units import parse_cpu_millis, parse_memory
+
+    def of(c: dict) -> tuple[int, int]:
+        req = (c.get("resources") or {}).get("requests") or {}
+        return parse_cpu_millis(req.get("cpu", "0")), parse_memory(req.get("memory", "0"))
+
+    spec = pod["spec"]
+    cpu = sum(of(c)[0] for c in spec["containers"])
+    mem = sum(of(c)[1] for c in spec["containers"])
+    for c in spec.get("initContainers") or []:
+        cpu, mem = max(cpu, of(c)[0]), max(mem, of(c)[1])
+    return cpu, mem
+
+
+def node_free(api: client.ApiClient, node_name: str) -> tuple[int, int, int, int]:
+    """(allocatable cpu, allocatable memory, free cpu, free memory) of the node: Allocatable minus
+    the requests of every non-terminal Pod bound to it (any namespace)."""
+    node = get_node(api, node_name)
+    a_cpu, a_mem = node_allocatable(node)
+    pods = client.CoreV1Api(api).list_pod_for_all_namespaces(
+        field_selector=f"spec.nodeName={node_name}")
+    used_cpu = used_mem = 0
+    for item in pods.items:
+        pod = to_dict(api, item)
+        if pod.get("status", {}).get("phase") in TERMINAL_PHASES:
+            continue
+        cpu, mem = pod_requests(pod)
+        used_cpu += cpu
+        used_mem += mem
+    return a_cpu, a_mem, a_cpu - used_cpu, a_mem - used_mem
+
+
+class KubeCluster:
+    """What the engine needs from the cluster (the engine's tests use a fake with the same methods)."""
+
+    def __init__(self, api: client.ApiClient, namespace: str, node_name: str, run_id: str):
+        self.api, self.namespace, self.node_name = api, namespace, node_name
+        self.selector = f"capstone/run-id={run_id}"
+
+    def capacity(self) -> tuple[int, int, int, int]:
+        """(allocatable cpu m, allocatable memory B, free cpu m, free memory B) of the agent."""
+        return node_free(self.api, self.node_name)
+
+    def create_pod(self, manifest: dict) -> dict:
+        return create_pod(self.api, self.namespace, manifest)
+
+    def wait(self, names: set[str], timeout: float) -> tuple[dict[str, dict], set[str]]:
+        return wait_for_terminal(self.api, self.namespace, self.selector, names, timeout)
+
+    def logs(self, name: str, container: str) -> str:
+        return pod_logs(self.api, self.namespace, name, container)
+
+    def delete_pod(self, name: str) -> None:
+        try:
+            client.CoreV1Api(self.api).delete_namespaced_pod(name, self.namespace, grace_period_seconds=0)
+        except ApiException as exc:
+            if exc.status != 404:
+                raise
+
+    def memory_pressure(self) -> bool:
+        return node_memory_pressure(get_node(self.api, self.node_name))
+
+    def cleanup(self) -> None:
+        delete_pods(self.api, self.namespace, self.selector)
