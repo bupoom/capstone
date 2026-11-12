@@ -60,6 +60,8 @@ src/scaler/     workload spec loader (spec.py); measurement layer: wrapper (meas
 tests/          pytest
 runs/           outputs (gitignored)
 docs/prompts/   task prompts
+docs/reviews/   review reports on the specs, one directory per review
+                (<date>-<subject>/, each with a README.md index)
 ```
 
 ## Configuration
