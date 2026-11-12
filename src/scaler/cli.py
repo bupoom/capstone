@@ -36,12 +36,22 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     run.add_argument("--strategy", required=True)
     run.add_argument("--input", help="glob relative to the for_each volume's data_path (quote it)")
     run.add_argument("--param", action="append", default=[], metavar="SECTION.KEY=VALUE")
+    ds = sub.add_parser("dataset", help="build the dataset of one or more finished runs")
+    ds.add_argument("--run", action="append", required=True, metavar="RUN_ID")
+    ds.add_argument("--out", help="name of the merged dataset (several runs)")
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     setup_logging()
+    if args.command == "dataset":
+        from scaler import dataset
+        try:
+            return dataset.make_dataset(ROOT, args.run, args.out)
+        except dataset.DatasetError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
     missing = [v for v in REQUIRED_ENV if not os.environ.get(v)]
     if missing:
         print(f"ERROR: missing environment: {', '.join(missing)} (start through 'make run')",

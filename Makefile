@@ -11,7 +11,7 @@ PY := $(VENV)/bin/python
 # Where `make host-spec` writes its JSON; override with OUT=path.
 OUT ?= runs/host-spec.json
 
-.PHONY: help venv check up down smoke build build-dummy host-spec run test lint prometheus grafana
+.PHONY: help venv check up down smoke build build-dummy host-spec run dataset test lint prometheus grafana
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -48,6 +48,13 @@ host-spec: ## Write host/cluster description as JSON to $(OUT)
 
 run: venv ## Run a workload through the engine (WORKLOAD=name STRATEGY=na [INPUT='glob'] [PARAMS="engine.max_attempts=1 na.memory=3Gi"])
 	@cluster/run.sh "$(WORKLOAD)" "$(STRATEGY)" '$(INPUT)' '$(PARAMS)'
+
+dataset: venv ## Build the dataset of finished runs (RUN=<id> or RUNS="<id> <id>" [OUT=name])
+	@runs="$(RUNS) $(RUN)"; \
+	test -n "$${runs// /}" || { echo "usage: make dataset RUN=<run-id> | RUNS=\"<id> <id>\" [OUT=name]" >&2; exit 2; }; \
+	args=(); for r in $$runs; do args+=(--run "$$r"); done; \
+	$(if $(filter command line,$(origin OUT)),args+=(--out "$(OUT)");) \
+	$(PY) -m scaler dataset "$${args[@]}"
 
 prometheus: ## Port-forward Prometheus to localhost (foreground)
 	@cluster/port-forward-prometheus.sh
