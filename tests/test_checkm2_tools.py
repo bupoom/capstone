@@ -3,6 +3,7 @@
 import csv
 import hashlib
 import importlib.util
+import sys
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,8 @@ WL = Path(__file__).resolve().parent.parent / "workloads" / "checkm2"
 def load(path: Path, name: str):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
+    # Register before exec: dataclasses (Python <= 3.13) look the module up in sys.modules.
+    sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
 
