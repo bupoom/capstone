@@ -127,8 +127,10 @@ line is missing. **That was false here.**
 - **Rule change:** an OOM must be detected from the cgroup, by reading `memory.events` `oom_kill`
   (> 0) in the wrapper and including it in the JSON, and from the container's termination
   reason. It cannot be detected from the line being missing.
-- **Censoring:** rows with `oom_kill > 0` are censored (`peak = limit`), even if a wrapper line
-  exists.
+- **Censoring:** OOM rows are censored, even if a wrapper line exists. Their target is null and
+  their censor bound is the applied memory limit (the true need is at least the limit); the
+  sampled anon is kept only as a diagnostic. *(Updated 2026-11-12 to match the Dataset contract
+  in `docs/prompts/phase1.md` rev 3.)*
 - **Still to verify in Step 1:** whether Kubernetes/containerd reports `OOMKilled` as the
   termination reason when a child process, not the container's main process, is killed.
 
