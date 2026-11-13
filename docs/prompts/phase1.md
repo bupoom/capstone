@@ -481,7 +481,7 @@ Automatic checks (each failure names the rows and the rule; `make dataset` exits
 
 **Gate run [r3] (A9), before collection run 1:**
 `make run WORKLOAD=checkm2 STRATEGY=na INPUT='generated_bins/default/syn_05*.fa'` (the 10 largest
-generated bins of the r3.1 set, up to 6.0 Mbp [done 2026-11-12, run 20261112t212009z-5b68]; NA, 2 Pods, warm-up on; ≈ 1 h), with
+generated bins of the **[r3.2]** default set, `syn_050`–`syn_059`, 2.96–3.40 Mbp, no repeated contigs; NA, 2 Pods, warm-up on; ≈ 1 h, to be confirmed by the run). The earlier gate run 20261112t212009z-5b68 used the r3.1 set (up to 6.0 Mbp) and is no longer valid, with
 `cluster/agent-memstat.sh <run-id>` alongside (**[r3.2]** written; stops when `run.json` has `finished_at`; counters are cumulative since node start, so compare first and last sample), sampling the agent node container's cgroup
 `memory.stat` from the host every 5 s (no sudo) into `runs/<run-id>/agent_memstat.jsonl`.
 Pass: every task succeeded, no eviction, `MemoryPressure` never true, `make dataset` passes.
