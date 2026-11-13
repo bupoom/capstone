@@ -71,10 +71,14 @@ Synthetic inputs made from the 4 real bins by `tools/make_synthetic.py` to widen
 the range of input sizes (methodology and limits: `README.md`). **They are not
 biologically realistic** and are valid only for studying resource use.
 
-### Current default set [r3.2]: 0.5–4.5 Mbp
+### Current default set [r3.2]: 0.5–3.4 Mbp
 
 The gate run showed anon peak flat (≈ 2.2 GiB) for 5.1–6.0 Mbp bins, so the generator's defaults
-are now `--count 60 --min-bp 500000 --max-bp 4500000` (seed 42):
+are now `--count 60 --min-bp 500000 --max-bp 3400000` (seed 42). 3.4 Mbp is the unique-sequence
+pool of the 4 real bins (3,400,184 bp), the largest size at which no contig repeats. The real bins
+share contigs (both semibin2 bins are fully contained in metabat2_rice_medium_bin1: 892,046 bp,
+279 contigs), so total length 4.29 Mbp overstates the pool. `merge` now pools contigs by sequence
+hash. Per-bin table: `docs/methodology/default-set-r32.md`.
 
 ```bash
 cd workloads/checkm2
@@ -84,7 +88,7 @@ python3 tools/make_synthetic.py set --bins bins --out generated_bins/pilot --see
 
 Regenerating `generated_bins/default/` overwrites the r3.1 set; to keep it, use another `--out`.
 
-### r3.1 default set (0.2–6.0 Mbp; superseded by 0.5–4.5 Mbp [r3.2], see below)
+### r3.1 default set (0.2–6.0 Mbp; superseded by 0.5–3.4 Mbp [r3.2], see below)
 
 ```bash
 cd workloads/checkm2

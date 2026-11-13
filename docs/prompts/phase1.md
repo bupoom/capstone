@@ -275,14 +275,14 @@ What exists (this text now describes the code):
     more shuffled passes are added with headers suffixed `__copyK` (content repeats);
   - `manifest.csv` columns: `file, method, source_bins, fraction, target_bp, total_bp, n_contigs,
     copies, seed, key, sha256`; the manifest `fraction` is the **bp** fraction of the source bin.
-  - **[r3.2] Default set `generated_bins/default/`: 60 bins, 0.5–4.5 Mbp, seed 42** (generator
-    defaults `--count 60 --min-bp 500000 --max-bp 4500000`). The r3.1 set (0.2–6.0 Mbp) is
+  - **[r3.2] Default set `generated_bins/default/`: 60 bins, 0.5–3.4 Mbp, seed 42** (generator
+    defaults `--count 60 --min-bp 500000 --max-bp 3400000`; 3.4 Mbp = unique-sequence pool of the 4 real bins, 3,400,184 bp, the largest size without repeated contigs; merges pool contigs by sequence hash because the two semibin2 bins are contained in metabat2_rice_medium_bin1). The r3.1 set (0.2–6.0 Mbp) is
     recoverable with `--min-bp 200000 --max-bp 6000000` or from git (f189e21); its command is kept in
     `DATA.md`. Reason: gate run 20261112t212009z-5b68 (10 bins of 5.1–6.0 Mbp) gave anon peak
     2202–2215 MiB for CDS 6455–7595 (≈ flat), against 1416–2075 MiB for the 4 real bins
     (CDS 509–2338): peak saturates above ≈ 2.3k CDS, so large bins carry no signal. The new
-    range reaches 4.5 Mbp (mostly merges of 3–4 bins; only ≥ 4.29 Mbp repeats contigs). Pilot
-    (8 bins; peak rises to 3.9 Mbp, then falls back to the plateau at 4.5 Mbp) results: `docs/methodology/synthetic-range-pilot.md`. The old set text below
+    range reaches 3.4 Mbp, so no generated bin repeats a contig (the first draft, 0.5–4.5 Mbp, repeated contigs above 4.29 Mbp, and its identical-sequence contigs started at 1.88 Mbp). Pilot
+    (8 bins; peak rises to 3.9 Mbp, then falls back to the plateau at 4.5 Mbp, where contigs repeat) results: `docs/methodology/synthetic-range-pilot.md`. The old set text below
     (17 subsamples, 43 merges, 18 repeated) describes the r3.1 set only.
   - These bins are not biologically realistic; they are valid only for studying resource use.
 

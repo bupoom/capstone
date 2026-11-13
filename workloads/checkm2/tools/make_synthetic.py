@@ -11,12 +11,13 @@ sizes than the 4 real bins give (0.43-1.84 Mbp, two clusters). See DATA.md.
 
 - subsample: keep a random fraction of a bin's contigs (original order kept).
 - merge: pool the contigs of 2-4 bins, shuffle, take until the target length is reached.
-  If the pool is shorter than the target, further shuffled passes over the pool are added and
-  their headers get a `__copyK` suffix (so the sequence content repeats).
+  The pool is deduplicated by sequence. If it is shorter than the target, further shuffled
+  passes are added and their headers get a `__copyK` suffix (so the sequence content repeats).
 - set: `count` bins with target total lengths spread evenly over [min-bp, max-bp]; targets up
   to the largest real bin are subsamples of one bin, larger ones are merges of 2-4 bins. A
   merge picks a random combination of 2-4 bins whose pooled length covers the target, so
-  contigs repeat only when the target exceeds all real bins together (then all are used).
+  contigs repeat only when the target exceeds the unique-sequence pool of all real bins (then
+  all are used). Identical sequences present in several real bins are pooled once [r3.2].
 
 Deterministic: every output bin uses its own random.Random seeded with "<seed>:<key>", so the
 same seed gives byte-identical files (checked by sha256 in the tests). Each command writes or
@@ -36,11 +37,14 @@ from pathlib import Path
 
 LINE_WIDTH = 80
 # Default `set` range [r3.2]: the gate run showed anon peak flat (~2.2 GiB) above ~5 Mbp, so the
-# default spans the rising part of the curve. The r3.1 range (0.2-6.0 Mbp) is recoverable with
+# default spans the rising part of the curve. DEFAULT_MAX_BP is the largest round value at or below
+# the unique-sequence pool of the 4 real bins (3,400,184 bp), so no generated bin repeats a contig;
+# the pilot's 4.5 Mbp bin repeated contigs (see docs/methodology/synthetic-range-pilot.md).
+# The r3.1 range (0.2-6.0 Mbp) is recoverable with
 # `--min-bp 200000 --max-bp 6000000` (see DATA.md) or from git (commit f189e21).
 DEFAULT_COUNT = 60
 DEFAULT_MIN_BP = 500_000
-DEFAULT_MAX_BP = 4_500_000
+DEFAULT_MAX_BP = 3_400_000
 MANIFEST = "manifest.csv"
 FIELDS = ["file", "method", "source_bins", "fraction", "target_bp", "total_bp", "n_contigs",
           "copies", "seed", "key", "sha256"]
@@ -103,9 +107,24 @@ def subsample(contigs: list[Contig], rng: random.Random, *, fraction: float | No
     return [(f"{contigs[i].source}__{contigs[i].name}", contigs[i].seq) for i in sorted(keep)]
 
 
+def pool_unique(pools: list[list[Contig]]) -> list[Contig]:
+    """Pool the contigs of several bins, dropping contigs whose sequence was already seen.
+    The real bins overlap (both semibin2 bins are fully contained in metabat2_rice_medium_bin1,
+    892,046 bp), so without this a merge would contain identical contigs under different headers."""
+    seen: set[str] = set()
+    pool = []
+    for p in pools:
+        for c in p:
+            h = hashlib.sha256(c.seq.encode()).hexdigest()
+            if h not in seen:
+                seen.add(h)
+                pool.append(c)
+    return pool
+
+
 def merge(pools: list[list[Contig]], rng: random.Random, target_bp: int) -> tuple[list[tuple[str, str]], int]:
-    """Shuffled passes over the pooled contigs until target_bp; returns (records, copies used)."""
-    pool = [c for p in pools for c in p]
+    """Shuffled passes over the pooled unique contigs until target_bp; returns (records, copies)."""
+    pool = pool_unique(pools)
     records: list[tuple[str, str]] = []
     total, copy = 0, 0
     while total < target_bp:
@@ -170,7 +189,8 @@ def make_set(bins: list[Path], out_dir: Path, seed: int, count: int, min_bp: int
         else:
             combos = [c for k in range(2, min(4, len(names)) + 1)
                       for c in itertools.combinations(names, k)]
-            covering = [c for c in combos if sum(lengths[s] for s in c) >= target]
+            covering = [c for c in combos
+                        if sum(len(x.seq) for x in pool_unique([real[s] for s in c])) >= target]
             sources = list(rng.choice(covering)) if covering else max(combos, key=len)
             records, copies = merge([real[s] for s in sources], rng, target)
             row = {"method": "merge", "source_bins": ";".join(sources), "fraction": "", "copies": copies}

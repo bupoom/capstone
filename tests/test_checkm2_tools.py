@@ -70,7 +70,7 @@ def test_set_is_deterministic_and_seed_dependent(tmp_path, bins):
 
 def test_set_manifest_and_methods(tmp_path, bins):
     out = tmp_path / "out"
-    # Fixture bins hold 1250 + 275 + 100 bp, so a 3000 bp target must repeat contigs.
+    # Fixture bins hold 1250 + 275 + 20 bp of unique sequence (c repeats one contig), so 3000 bp repeats.
     gen.main(["set", "--bins", str(bins), "--count", "6", "--min-bp", "50", "--max-bp", "3000",
               "--out", str(out)])
     rows = list(csv.DictReader((out / "manifest.csv").open()))
@@ -83,7 +83,7 @@ def test_set_manifest_and_methods(tmp_path, bins):
         assert r["method"] == ("subsample" if int(r["target_bp"]) <= largest else "merge")
         if r["method"] == "merge":
             assert 2 <= len(r["source_bins"].split(";")) <= 4
-    pool = sum(sum(len(c.seq) for c in gen.read_fasta(b)) for b in bins.glob("*.fa"))
+    pool = sum(len(c.seq) for c in gen.pool_unique([gen.read_fasta(b) for b in sorted(bins.glob("*.fa"))]))
     for r in rows:   # contigs repeat only when the target exceeds all bins together
         assert (int(r["copies"]) > 1) == (int(r["target_bp"]) > pool)
     assert int(rows[-1]["copies"]) >= 2
@@ -138,4 +138,14 @@ def test_posthoc_finds_report_after_an_unterminated_wrapper_line_and_ignores_gar
 
 
 def test_default_range_is_r32():
-    assert (gen.DEFAULT_COUNT, gen.DEFAULT_MIN_BP, gen.DEFAULT_MAX_BP) == (60, 500_000, 4_500_000)
+    assert (gen.DEFAULT_COUNT, gen.DEFAULT_MIN_BP, gen.DEFAULT_MAX_BP) == (60, 500_000, 3_400_000)
+
+
+def test_default_max_bp_is_within_the_unique_pool_and_merge_dedupes(tmp_path, bins):
+    pool = gen.pool_unique([gen.read_fasta(b) for b in sorted(bins.glob("*.fa"))])
+    assert len({c.seq for c in pool}) == len(pool)
+    out = tmp_path / "out"
+    gen.main(["merge", "--bin", str(bins / "b.fa"), "--bin", str(bins / "c.fa"),
+              "--target-bp", "290", "--out", str(out)])
+    seqs = [c.seq for c in gen.read_fasta(out / "merge_290bp_s42.fa")]
+    assert len(seqs) == len(set(seqs))         # c.fa's five identical contigs count once
