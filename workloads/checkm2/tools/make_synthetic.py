@@ -35,6 +35,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 LINE_WIDTH = 80
+# Default `set` range [r3.2]: the gate run showed anon peak flat (~2.2 GiB) above ~5 Mbp, so the
+# default spans the rising part of the curve. The r3.1 range (0.2-6.0 Mbp) is recoverable with
+# `--min-bp 200000 --max-bp 6000000` (see DATA.md) or from git (commit f189e21).
+DEFAULT_COUNT = 60
+DEFAULT_MIN_BP = 500_000
+DEFAULT_MAX_BP = 4_500_000
 MANIFEST = "manifest.csv"
 FIELDS = ["file", "method", "source_bins", "fraction", "target_bp", "total_bp", "n_contigs",
           "copies", "seed", "key", "sha256"]
@@ -178,9 +184,9 @@ def main(argv: list[str] | None = None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("set", help="default set spread evenly over total length")
     s.add_argument("--bins", type=Path, required=True, help="directory with the real *.fa bins")
-    s.add_argument("--count", type=int, default=60)
-    s.add_argument("--min-bp", type=int, default=200_000)
-    s.add_argument("--max-bp", type=int, default=6_000_000)
+    s.add_argument("--count", type=int, default=DEFAULT_COUNT)
+    s.add_argument("--min-bp", type=int, default=DEFAULT_MIN_BP)
+    s.add_argument("--max-bp", type=int, default=DEFAULT_MAX_BP)
     ss = sub.add_parser("subsample", help="keep a random fraction of one bin's contigs")
     ss.add_argument("--bin", type=Path, required=True)
     ss.add_argument("--fraction", type=float, required=True)

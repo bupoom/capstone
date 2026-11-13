@@ -6,7 +6,8 @@
 > criterion. Where the Step 1–2 code was the better design, the text now describes the code.
 > Changes from revision 2 are marked **[r3]**, changes from revision 1 **[r2]**. Decisions after the
 > rev 3 review are marked **[r3.1]** (raw-fact attempt records, `<section>.<key>` params, engine-only
-> admission, Step 3 split).
+> admission, Step 3 split). Decisions after the Step 5 gate run are marked **[r3.2]** (synthetic
+> range moved to 0.5–4.5 Mbp, `events.jsonl` written only on events, `agent-memstat.sh`).
 > Step 0 numbers: `docs/methodology/step0-findings.md`.
 
 ## Context
@@ -274,8 +275,15 @@ What exists (this text now describes the code):
     more shuffled passes are added with headers suffixed `__copyK` (content repeats);
   - `manifest.csv` columns: `file, method, source_bins, fraction, target_bp, total_bp, n_contigs,
     copies, seed, key, sha256`; the manifest `fraction` is the **bp** fraction of the source bin.
-  - Default set `generated_bins/default/`: 60 bins, 0.2–6.0 Mbp, seed 42 (17 subsamples, 43
-    merges, 18 with repeated contigs); command and manifest in `DATA.md`.
+  - **[r3.2] Default set `generated_bins/default/`: 60 bins, 0.5–4.5 Mbp, seed 42** (generator
+    defaults `--count 60 --min-bp 500000 --max-bp 4500000`). The r3.1 set (0.2–6.0 Mbp) is
+    recoverable with `--min-bp 200000 --max-bp 6000000` or from git (f189e21); its command is kept in
+    `DATA.md`. Reason: gate run 20261112t212009z-5b68 (10 bins of 5.1–6.0 Mbp) gave anon peak
+    2202–2215 MiB for CDS 6455–7595 (≈ flat), against 1416–2075 MiB for the 4 real bins
+    (CDS 509–2338): peak saturates above ≈ 2.3k CDS, so large bins carry no signal. The new
+    range reaches 4.5 Mbp (mostly merges of 3–4 bins; only ≥ 4.29 Mbp repeats contigs). Pilot
+    (8 bins; peak rises to 3.9 Mbp, then falls back to the plateau at 4.5 Mbp) results: `docs/methodology/synthetic-range-pilot.md`. The old set text below
+    (17 subsamples, 43 merges, 18 repeated) describes the r3.1 set only.
   - These bins are not biologically realistic; they are valid only for studying resource use.
 
 ### Step 3 — Engine core (F6, F10, F12) — split in two [r3.1]
@@ -467,12 +475,14 @@ Automatic checks (each failure names the rows and the rule; `make dataset` exits
   `target_anon_peak_bytes` + max(128 MiB, 5 %) (one-sided: cAdvisor samples less often than the
   wrapper, so it must not see a higher peak; tolerance from `checks.prom_rss_tolerance`). Working
   set is exported as a diagnostic only (it includes page cache).
-- The run has no `Evicted` event and no `MemoryPressure=True` in `events.jsonl`.
+- The run has no `Evicted` event and no `MemoryPressure=True` in `events.jsonl`. **[r3.2]** The
+  engine appends to `events.jsonl` only when an event happens, so the file is **absent** in a clean
+  run; absence passes this check.
 
 **Gate run [r3] (A9), before collection run 1:**
 `make run WORKLOAD=checkm2 STRATEGY=na INPUT='generated_bins/default/syn_05*.fa'` (the 10 largest
-generated bins, up to 6.0 Mbp; NA, 2 Pods, warm-up on; ≈ 1 h), with
-`cluster/agent-memstat.sh <run-id>` alongside, sampling the agent node container's cgroup
+generated bins of the r3.1 set, up to 6.0 Mbp [done 2026-11-12, run 20261112t212009z-5b68]; NA, 2 Pods, warm-up on; ≈ 1 h), with
+`cluster/agent-memstat.sh <run-id>` alongside (**[r3.2]** written; stops when `run.json` has `finished_at`; counters are cumulative since node start, so compare first and last sample), sampling the agent node container's cgroup
 `memory.stat` from the host every 5 s (no sudo) into `runs/<run-id>/agent_memstat.jsonl`.
 Pass: every task succeeded, no eviction, `MemoryPressure` never true, `make dataset` passes.
 **Any eviction blocks collection:** stop and report options (e.g. a larger eviction margin or a

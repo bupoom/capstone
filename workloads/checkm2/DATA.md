@@ -71,7 +71,20 @@ Synthetic inputs made from the 4 real bins by `tools/make_synthetic.py` to widen
 the range of input sizes (methodology and limits: `README.md`). **They are not
 biologically realistic** and are valid only for studying resource use.
 
-### Default set: `generated_bins/default/` (60 bins, 0.2–6.0 Mbp)
+### Current default set [r3.2]: 0.5–4.5 Mbp
+
+The gate run showed anon peak flat (≈ 2.2 GiB) for 5.1–6.0 Mbp bins, so the generator's defaults
+are now `--count 60 --min-bp 500000 --max-bp 4500000` (seed 42):
+
+```bash
+cd workloads/checkm2
+python3 tools/make_synthetic.py set --bins bins --out generated_bins/default --seed 42
+python3 tools/make_synthetic.py set --bins bins --out generated_bins/pilot --seed 42 --count 8  # pilot
+```
+
+Regenerating `generated_bins/default/` overwrites the r3.1 set; to keep it, use another `--out`.
+
+### r3.1 default set (0.2–6.0 Mbp; superseded by 0.5–4.5 Mbp [r3.2], see below)
 
 ```bash
 cd workloads/checkm2

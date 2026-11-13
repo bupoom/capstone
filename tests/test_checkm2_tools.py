@@ -135,3 +135,7 @@ def test_posthoc_finds_report_after_an_unterminated_wrapper_line_and_ignores_gar
     assert posthoc.parse("") == {}
     assert posthoc.parse("CHECKM2_REPORT\tName\tA\n") == {}                      # header only
     assert posthoc.parse("CHECKM2_REPORT\tName\tA\nCHECKM2_REPORT\tx\n") == {}     # ragged row
+
+
+def test_default_range_is_r32():
+    assert (gen.DEFAULT_COUNT, gen.DEFAULT_MIN_BP, gen.DEFAULT_MAX_BP) == (60, 500_000, 4_500_000)
