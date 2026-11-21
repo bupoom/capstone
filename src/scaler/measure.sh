@@ -30,7 +30,8 @@ if [ "$#" -eq 0 ]; then
 fi
 
 # key_field FILE KEY: set REPLY to the value of KEY in a flat "key value" file, or null.
-# No command substitution, so sampling does not fork.
+# No command substitution, so reading a counter does not fork. (The loop's `sleep` is an external
+# command and does fork once per sample.)
 key_field() {
     REPLY=null
     [ -r "$1" ] || return 0
