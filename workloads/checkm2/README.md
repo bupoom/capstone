@@ -82,7 +82,7 @@ are never model features.
 
 `file_size_bytes`, `n_contigs`, `total_length`, `gc_content` (G+C over A+C+G+T),
 `n50`, `longest_contig`. All are computed from the FASTA file before the task
-runs. The predicted protein count was the strongest signal in Step 0, but it needs a
+runs. The predicted protein count (post-hoc, a CheckM2 output; not a feature) was the strongest signal in Step 0, but it needs a
 gene caller. A pre-run Prodigal step is an option for Phase 2.
 
 ## Synthetic inputs (`tools/make_synthetic.py`)

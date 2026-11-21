@@ -71,16 +71,16 @@ The lines go through the smallest bin (`semibin2_rice_medium_bin1`) and the larg
 
 | Target | Fit | Check on `metabat2_rice_ce1_bin1` |
 |---|---|---|
-| Anon peak | ≈ 1234 MiB + 0.36 MiB × predicted proteins | predicted 1956, measured 1994 MiB |
-| CPU time | ≈ 163 s + 0.060 s × predicted proteins | predicted 283, measured 258 s |
+| Anon peak | ≈ 1234 MiB + 0.36 MiB × predicted proteins (post-hoc) | predicted 1956, measured 1994 MiB |
+| CPU time | ≈ 163 s + 0.060 s × predicted proteins (post-hoc) | predicted 283, measured 258 s |
 
 The fits are only a rough guide, not a model:
 - **Both resources grow with input size, on top of a large fixed base.** Anon goes up +46% and
   CPU time +57% while the protein count grows 4.6×. The fixed part is most likely the DIAMOND
   database block.
 - **The 4 points form two groups:** two small SemiBin2 bins and two large MetaBAT2 bins. File size,
-  contigs, total length and protein count all move together; GC and N50 are almost constant.
-  The data shows that size matters, but cannot tell which feature matters most, or whether the
+  contigs, total length and (post-hoc) protein count all move together; GC and N50 are almost constant.
+  The data shows that size matters, but cannot tell which input property matters most, or whether the
   relationship is really a straight line.
 - **There is one run per bin, so run-to-run variation is unknown.** It will come from the 25 copies
   of each bin in the first NA collection. The `metabat2_rice_medium_bin1` run was done about

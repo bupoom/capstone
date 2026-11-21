@@ -43,8 +43,28 @@ sha256sum -c DATA.sha256
 | `semibin2_rice_medium_bin1` | 133 | 428,652 | 0.687 | 3,095 | 7,170 |
 | `semibin2_rice_medium_bin2` | 146 | 463,394 | 0.676 | 3,083 | 5,830 |
 
-The bins come from rice rhizosphere metagenomes (NCBI BioProject PRJNA632564),
-binned with MetaBAT2 and SemiBin2. See `README.md` in this directory.
+### Provenance (A15)
+
+Only what the file names say is recorded here. Nothing else about the origin of the bins is
+documented anywhere in this repository.
+
+| Bin | Binning tool (from the name) | Sample token (from the name) | Other name tokens |
+|---|---|---|---|
+| `semibin2_rice_medium_bin1` | SemiBin2 | `rice` | `medium`, `bin1` |
+| `semibin2_rice_medium_bin2` | SemiBin2 | `rice` | `medium`, `bin2` |
+| `metabat2_rice_ce1_bin1` | MetaBAT2 | `rice` | `ce1`, `bin1` |
+| `metabat2_rice_medium_bin1` | MetaBAT2 | `rice` | `medium`, `bin1` |
+
+- The meaning of `medium` and `ce1` (assembly, sample or parameter set?) is not known.
+- The contigs of both SemiBin2 bins are contained in `metabat2_rice_medium_bin1` (measured with
+  the generator tooling, see below), so the 4 bins are not independent inputs.
+- An earlier version of this file said the bins come from "rice rhizosphere metagenomes (NCBI
+  BioProject PRJNA632564)". No source for that statement is recorded in the repository, so it is
+  **not repeated here** until the owner confirms it.
+
+TODO(owner): ยืนยันแหล่งตัวอย่าง/วิธีเก็บ/สิทธิ์ใช้ข้อมูลกับผู้สนับสนุน genomics
+(sample source, how the sample was collected, assembler and binning commands and versions,
+whether the data may be used and shared, and whether `rhizosphere` / `PRJNA632564` is correct).
 
 **Synthetic bins are exact copies, not new data.** `bin_synth_N.fa` is
 byte-identical to real bin number `((N-1) mod 4) + 1`, in this order:
@@ -60,8 +80,8 @@ prediction model.
   --path <dir>`, from Zenodo). After downloading, check that the sha256 matches the
   one above. If it doesn't, it is a different database version and the
   results are not comparable.
-- **Bins:** TODO, not recorded yet: the exact download/binning procedure for the 4 bins.
-  Until it is, the checksums above are the only identity of these inputs.
+- **Bins:** TODO(owner): the exact download/binning procedure for the 4 bins is not recorded
+  (see "Provenance" above). Until it is, the checksums above are the only identity of these inputs.
 - **Generated bins:** regenerate them with the command below. The output is byte-identical
   for the same seed and real bins, as the sha256 column of the manifest shows.
 
@@ -102,7 +122,7 @@ python3 tools/make_synthetic.py set --bins bins --out generated_bins/default \
   headers suffixed `__copy2`).
 - **Size range check:** before this range was fixed, the largest kind of bin was tested
   in the cluster. That was a 6.0 Mbp merge of all 4 bins with 2 copies, 7,663 predicted
-  proteins: `merge --target-bp 6000000 --seed 42`, sha256 `54d5ba92…`. It ran
+  proteins (post-hoc, CheckM2 output): `merge --target-bp 6000000 --seed 42`, sha256 `54d5ba92…`. It ran
   `--lowmem` under a 4Gi limit with 1 CPU: anon peak 2209.5 MiB, CPU time 676 s, wall time
   679 s, no OOM.
 - Same seed twice gives identical sha256 for all 61 files (60 bins + manifest).
