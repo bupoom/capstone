@@ -76,8 +76,8 @@ this itself (`measurement.md`, section 6).
   and 3 have 4 distinct feature vectors.
 - **One biological source.** All generated bins are subsamples/merges of the same 4 bins; they are
   not biologically realistic and are valid only for studying resource use.
-- **`input_group` is weak against overlap.** It keeps byte-identical files together (and generated
-  bins by `source_bins`), but does not stop overlapping content from landing on both sides of a split.
+- **`input_group` is weak against overlap.** It is the sha256 for every input (generated bins are not
+  grouped by `source_bins`), so it keeps only byte-identical files together and does not stop overlapping content from landing on both sides of a split.
 - **Trustworthy range 0.5–3.4 Mbp.** Behaviour outside it is unknown; above ≈ 3.9 Mbp the pilot
   showed a different (plateau) behaviour caused by repeated contigs, and 5–6 Mbp bins were flat.
 - **ML is a proof of concept.** Any model on this data validates the pipeline, not a general claim.

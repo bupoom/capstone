@@ -219,7 +219,7 @@ flowchart LR
 - **Bin จริงมีแค่ 4 ไฟล์และซ้อนกัน**: contig ของ SemiBin2 ทั้งสองไฟล์อยู่ใน `metabat2_rice_medium_bin1` ทั้งหมด; copy bins 100 ไฟล์เพิ่มแค่ความยาวคิว ไม่ใช่ input ใหม่ (run 1 และ 3 มี feature vector ที่ต่างกันเพียง 4 ชุด)
 - **Synthetic มาจากชีวภาพชุดเดียว**: generated bins ทั้งหมดเป็นการสุ่ม/รวมจาก 4 bin นั้น ไม่สมจริงทางชีวภาพ ใช้ศึกษาการใช้ resource เท่านั้น
 - **ช่วงที่เชื่อถือได้ 0.5–3.4 Mbp**: นอกช่วงไม่ทราบพฤติกรรม ใน pilot ที่ >3.9 Mbp ค่า peak ตกเป็น plateau (สาเหตุที่น่าจะเป็นคือ contig ซ้ำ แต่ยังไม่ได้ทดสอบใน CheckM2) bin 5–6 Mbp ให้ค่าแบนที่ ≈ 2.2 GiB — ห้าม extrapolate
-- **`input_group` กันเนื้อหาซ้อนกันไม่ได้**: กันเฉพาะไฟล์ที่เหมือนกันทุก byte (และ generated bins ตาม `source_bins`) ไฟล์ต่างกลุ่มที่มี contig ซ้ำกันอาจตกคนละฝั่ง train/test → ความเสี่ยง data leakage ที่ต้องจัดการใน Phase 2
+- **`input_group` กันเนื้อหาซ้อนกันไม่ได้**: เป็น sha256 ของไฟล์ทุกชนิด รวม generated bins (ไม่ได้จัดกลุ่มตาม `source_bins`) จึงกันเฉพาะไฟล์ที่เหมือนกันทุก byte ไฟล์ต่างกลุ่มที่มี contig ซ้ำกันอาจตกคนละฝั่ง train/test → ความเสี่ยง data leakage ที่ต้องจัดการใน Phase 2
 - **Margin 76.3 MiB ที่ 3.4 Mbp**: bin ใหญ่สุดเกือบชน limit ของ NA
 - **ไม่มีแถว censored จาก collection runs**: 260 attempt สำเร็จทั้งหมด แถว OOM มีเฉพาะใน unit test fixtures และ dummy smoke runs; **forced-OOM acceptance run ยังไม่ได้ทำ** เส้นทาง censoring จึงมีเพียง unit test รองรับ
 - **target เป็นขอบล่าง** (สุ่ม 0.5 วินาที; ไม่นับ shmem/kernel memory)

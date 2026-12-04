@@ -1,0 +1,13 @@
+evaluation,split,model,n,mae_mib,mape_pct,max_under_mib,n_under,margin_mib,margin_pct
+A,medium_bin1->ce1,linear,11,27.505,1.489,39.509,11,39.509,2.199
+A,medium_bin1->ce1,xgboost,11,57.188,3.177,93.819,11,93.819,5.329
+A,medium_bin1->ce1,mlp,11,66.932,3.663,112.027,11,112.027,6.775
+A,ce1->medium_bin1,linear,17,28.925,1.556,1.084,1,1.084,0.066
+A,ce1->medium_bin1,xgboost,17,46.986,2.721,105.062,10,105.062,6.687
+A,ce1->medium_bin1,mlp,17,105.946,5.967,93.420,1,93.420,6.693
+A,pooled,linear,28,28.367,1.530,39.509,12,39.509,2.199
+A,pooled,xgboost,28,50.994,2.900,105.062,21,105.062,6.687
+A,pooled,mlp,28,90.619,5.062,112.027,12,112.027,6.775
+B,pooled,linear,60,40.592,2.102,64.192,35,64.192,3.367
+B,pooled,xgboost,60,22.493,1.180,67.931,51,67.931,4.225
+B,pooled,mlp,60,11.684,0.657,22.882,30,22.882,1.204

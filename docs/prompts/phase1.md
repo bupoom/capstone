@@ -168,8 +168,8 @@ the engine and `make dataset` both call it, so they cannot disagree.
   `status`, `task_status`, `failure_reason`, `censored`, `input_path`, `input_sha256`,
   `input_group`, `host_spec_id`, `pod_name`, `pod_uid`, decided and applied cpu/memory
   (`applied_memory_bytes`), `anon_peak_source`, `cpu_source`, timestamps.
-- `input_group` — the leakage group of the input: the generator's `source_bins` for generated
-  bins, the real-bin name for real and copy bins (matched by sha256), else `input_sha256`. It
+- `input_group` — the leakage group of the input: `input_sha256` unless the workload overrides it
+  (CheckM2 does not, so generated bins are **not** grouped by `source_bins`). It
   comes from an optional workload hook `input_group(path) -> str` in `features.py` (default:
   sha256: byte-identical files then always share a group, so they cannot straddle a train/test
   split, and without a hook nothing else is known about how inputs relate). Phase 2 must split train/test by it (enforcement is Phase 2).

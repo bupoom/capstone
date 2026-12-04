@@ -1,0 +1,63 @@
+{
+  "run_id": "20261117t212859z-034a",
+  "features": [
+    "pre_file_size_bytes",
+    "pre_n_contigs",
+    "pre_total_length",
+    "pre_gc_content",
+    "pre_n50",
+    "pre_longest_contig"
+  ],
+  "seed": 42,
+  "xgboost": {
+    "n_estimators": 200,
+    "max_depth": 3,
+    "learning_rate": 0.05,
+    "reg_lambda": 1.0,
+    "objective": "reg:squarederror",
+    "random_state": 42,
+    "n_jobs": 1
+  },
+  "mlp": {
+    "hidden": 16,
+    "epochs": 1000,
+    "lr": 0.01,
+    "weight_decay": 0.001
+  },
+  "contig_overlap_medium_bin1_vs_ce1": {
+    "contigs_a": 698,
+    "contigs_b": 609,
+    "identical": 0,
+    "a_inside_b": 0,
+    "b_inside_a": 0
+  },
+  "kfold_test_contigs_seen_in_train_frac": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "ranges": {
+    "medium_bin1": {
+      "length": [
+        500632,
+        1829090
+      ],
+      "actual_mib": [
+        1444.609375,
+        2069.71484375
+      ]
+    },
+    "ce1": {
+      "length": [
+        648655,
+        1534245
+      ],
+      "actual_mib": [
+        1546.828125,
+        1981.04296875
+      ]
+    }
+  }
+}

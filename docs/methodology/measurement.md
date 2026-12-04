@@ -97,8 +97,8 @@ folders there without a relabel or `label=disable` (Step 0: `Permission denied`)
 - **Generated bins** (60 bins, 0.5–3.4 Mbp, seed 42) are subsamples or merges of those 4 bins. They
   all come from one biological source, are **not biologically realistic**, and are valid only for
   studying resource use.
-- `input_group` stops byte-identical files from straddling a train/test split (default: sha256;
-  generated bins: their `source_bins`). It does **not** stop overlapping *content*: a subsample and
+- `input_group` stops byte-identical files from straddling a train/test split (sha256 for every
+  input, generated bins included: CheckM2 defines no `input_group` hook). It does **not** stop overlapping *content*: a subsample and
   a merge of the same bin are different groups but share contigs. Enforcing a grouped split is Phase 2.
 - **Trustworthy range: 0.5–3.4 Mbp.** 3.4 Mbp = the unique-sequence pool of the 4 real bins
   (3,400,184 bp), the largest size without repeated contigs. In the pilot the anon peak rose up to
