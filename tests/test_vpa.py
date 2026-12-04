@@ -182,7 +182,7 @@ def test_plan_has_one_decision_per_ready_task_in_order_and_requests_parallelism(
 
 
 def test_registry_and_invalid_params():
-    assert isinstance(build_strategy("vpa", cfg.load(ROOT, [])), VpaAnalog)
+    assert isinstance(build_strategy("vpa", cfg.load(ROOT, []), ROOT), VpaAnalog)
     with pytest.raises(ValueError):
         vpa(percentile=0)
     with pytest.raises(ValueError):

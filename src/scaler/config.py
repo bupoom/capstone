@@ -15,7 +15,7 @@ from scaler.units import parse_cpu_millis, parse_memory
 
 CONFIG_FILE = Path("config") / "strategies.yaml"
 MEMORY_KEYS = {"engine.warmup_margin", "na.memory", "vpa.oom_bump_min", "vpa.initial_memory",
-               "checks.prom_rss_tolerance.abs"}
+               "predictive.margin", "predictive.oom_bump_min", "checks.prom_rss_tolerance.abs"}
 CPU_KEYS = {"na.cpu"}
 
 

@@ -18,5 +18,10 @@ vpa:
   oom_bump_min: 100Mi
   max_parallelism: 8
   initial_memory: null
+predictive:
+  model: ml/models/linear_total_length.json    # relative to the repository root
+  margin: null                 # null = the model's margin_mib
+  oom_bump_factor: 1.2
+  oom_bump_min: 100Mi
 checks:
   prom_rss_tolerance: {abs: 128Mi, rel: 0.05}

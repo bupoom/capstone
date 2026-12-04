@@ -46,7 +46,7 @@ smoke: venv build-dummy ## Run the three smoke Pods through the measurement laye
 host-spec: ## Write host/cluster description as JSON to $(OUT)
 	@cluster/host-spec.sh $(OUT)
 
-run: venv ## Run a workload through the engine (WORKLOAD=name STRATEGY=na [INPUT='glob'] [PARAMS="engine.max_attempts=1 na.memory=3Gi"])
+run: venv ## Run a workload through the engine (WORKLOAD=name STRATEGY=na|vpa|predictive [INPUT='glob'] [PARAMS="engine.max_attempts=1 na.memory=3Gi"])
 	@cluster/run.sh "$(WORKLOAD)" "$(STRATEGY)" '$(INPUT)' '$(PARAMS)'
 
 dataset: venv ## Build the dataset of finished runs (RUN=<id> or RUNS="<id> <id>" [OUT=name])

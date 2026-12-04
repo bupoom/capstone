@@ -196,6 +196,7 @@ class Engine:
         self.run.append("decisions.jsonl", {
             "round": self.round, "task": d.task_id, "attempt": len(s.attempts) + 1,
             "cpu": d.cpu_millis, "memory_bytes": d.memory_bytes, "reason": d.reason,
+            "predicted_memory_bytes": d.predicted_bytes,
             "latency_ms": round(latency_ms, 3), "action": action})
 
     def admit(self, plan: RoundPlan, ready: list[TaskState], capacity: tuple[int, int, int, int],

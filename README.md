@@ -47,7 +47,7 @@ they never act on another cluster. For manual use:
 | `make down` | Delete the cluster and any leftover k3d containers, volumes and network. Safe to run again. |
 | `make build WORKLOAD=<name>` | Build `workloads/<name>/` (tag and build args from its `workflow.yaml`), check the agent's free disk against the `imagefs` eviction threshold, import the image into the **agent node only**, and record its identity in `runs/images/` (O6). |
 | `make build-dummy` | `make build WORKLOAD=dummy`. |
-| `make run WORKLOAD=<name> STRATEGY=na\|vpa [INPUT='<glob>'] [PARAMS="section.key=v ..."]` | Run a workload through the engine: warm-up, rounds with a barrier, retries on OOM. Needs the cluster and the built image. `INPUT` is a quoted glob relative to the fan-out volume's `data_path` and replaces the workflow's glob. `PARAMS` is space-separated `section.key=value` (see "Engine and strategy settings"). Writes `runs/<run-id>/`. |
+| `make run WORKLOAD=<name> STRATEGY=na\|vpa\|predictive [INPUT='<glob>'] [PARAMS="section.key=v ..."]` | Run a workload through the engine: warm-up, rounds with a barrier, retries on OOM. Needs the cluster and the built image. `INPUT` is a quoted glob relative to the fan-out volume's `data_path` and replaces the workflow's glob. `PARAMS` is space-separated `section.key=value` (see "Engine and strategy settings"). Writes `runs/<run-id>/`. |
 | `make dataset RUN=<id>` or `RUNS="<id> <id>" [OUT=name]` | Build the dataset of finished runs (one row per attempt) and run the dataset checks; exits non-zero if one fails. One run → `runs/<id>/dataset.*`; several → `runs/datasets/<OUT>.*` (default name `merged`). No cluster needed. Checks: `docs/methodology/measurement.md`, section 6. |
 | `make smoke` | `venv` + `build-dummy`, then run the three smoke Pods through the measurement layer (see below), export their metrics and clean them up. Every smoke run is a run with its own `runs/<run-id>/`. |
 | `make host-spec` | Write a JSON description of host + cluster to `runs/host-spec.json` (`OUT=path` to change). |
@@ -263,7 +263,7 @@ into the page cache before round 1; OOM rows are censored. Method, checks and li
 
 ## Engine and strategy settings
 
-`config/strategies.yaml` holds the defaults (`engine.*`, `na.*`, `vpa.*`, `checks.*`). Override per
+`config/strategies.yaml` holds the defaults (`engine.*`, `na.*`, `vpa.*`, `predictive.*`, `checks.*`). Override per
 run with `PARAMS="section.key=value ..."` (or `--param`); an unknown key is an error and the
 resolved values are saved in `run.json`. **`max_attempts` is set as `engine.max_attempts`**:
 `PARAMS="max_attempts=1"` is rejected (a bare key without a section). Example, as in collection run 2:

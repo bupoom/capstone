@@ -59,7 +59,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         config = cfg.load(ROOT, args.param)
-        strategy = build_strategy(args.strategy, config)
+        strategy = build_strategy(args.strategy, config, ROOT)
         workflow = spec.load_workflow(ROOT / "workloads" / args.workload)
         data_dir = Path(os.environ["WORKLOAD_DATA_DIR"])
         instances = spec.expand(workflow, data_dir, args.input)
@@ -78,6 +78,8 @@ def main(argv: list[str] | None = None) -> int:
                                      "resources": workflow.resources,
                                      "timeout_seconds": workflow.timeout_seconds},
                     images=[workflow.image])
+    if provenance := getattr(strategy, "provenance", None):
+        run.record["config"]["strategy_provenance"] = provenance
     run.record["config"]["engine"] = config["engine"]
     run.record["config"]["checks"] = config["checks"]
     run.record["config"]["params_overridden"] = args.param

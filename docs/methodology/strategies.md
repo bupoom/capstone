@@ -1,7 +1,7 @@
 # Strategies
 
-Four strategies are defined; NA and VPA-analog are implemented in Phase 1 (`src/scaler/strategy.py`),
-HPA-analog and Predictive are definitions for Phase 2. Parameters are written `<section>.<key>`,
+Four strategies are defined; NA, VPA-analog and Predictive are implemented (`src/scaler/strategy.py`),
+HPA-analog is a definition only. Parameters are written `<section>.<key>`,
 set in `config/strategies.yaml`, overridden per run with `PARAMS="vpa.margin=0.2"`.
 
 ## What every strategy does (and does not) decide
@@ -62,16 +62,20 @@ CPU = 1 core per task (memory is what is sized), history is per run, only `oom` 
   confidence multiplier, CPU is not sized; history is not kept across runs; the OOM bump is not
   combined with the histogram.
 
-## Predictive (definition only, Phase 2)
+## Predictive (implemented, v1)
 
-- **Inputs:** `pre_*` features of the task (known before it starts) and finished attempts from
-  previous rounds. Must not use any non-`pre_*` column.
-- **Formula:** a model trained on previous rounds: `pre_*` → anon peak (and CPU time), plus a
-  safety margin; retrain each round.
-- **Cold start:** NA until enough samples.
-- **Decides:** memory **per input** (so small inputs get smaller Pods and more of them fit than
-  with a single size: ≈3 small tasks of ≈1.4 GiB where NA fits 2) and, through the sizes, the
-  parallelism the engine can admit.
-- **Parameters (planned):** `predictive.model`, `predictive.margin`, `predictive.min_samples`,
-  `predictive.max_parallelism`.
-- **Deviation:** no Kubernetes counterpart; it is the proposal's contribution.
+- **Inputs:** one `pre_*` feature of the task and its own previous attempts. The model is the saved
+  file `predictive.model` (default `ml/models/linear_total_length.json`: total length → anon peak),
+  fitted offline; it is not retrained during a run.
+- **Formula:** `memory = min(ceil_MiB(prediction + margin), resolved memory)`; `margin` is the
+  model's `margin_mib` unless `predictive.margin` is set.
+- **Fallback:** a missing or non-numeric feature, or a value outside the model's
+  `valid_<feature>` range, gives the resolved memory (the NA value; `na.memory` does not apply).
+- **OOM bump:** as VPA-analog (`predictive.oom_bump_factor` 1.2, `predictive.oom_bump_min` 100Mi);
+  the bumped size may exceed the resolved memory.
+- **Decides:** memory per input; CPU is the resolved CPU. Requested parallelism = number of ready
+  tasks; the **engine** admits, in task order, as many as fit in free Allocatable.
+- **Log:** every entry of `decisions.jsonl` has `reason` and `predicted_memory_bytes` (without
+  margin; null if no prediction was possible). `run.json` records the model path and sha256.
+- **Deviation:** no Kubernetes counterpart; it is the proposal's contribution. The model knows
+  only the workload and settings it was fitted on (`trained_on` in the model file).

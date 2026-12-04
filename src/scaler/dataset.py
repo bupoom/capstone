@@ -246,7 +246,7 @@ def check_rows(rows: list[dict], *, expected_attempts: int | None = None) -> lis
 STATIC_COLUMNS: dict[str, tuple[str, str, str]] = {
     # name: (meaning, nullable)  -- prefix is derived from the name
     "run_id": ("Run id (runs/<run-id>/)", "no"),
-    "strategy": ("Strategy that made the decision (na / vpa)", "no"),
+    "strategy": ("Strategy that made the decision (na / vpa / predictive)", "no"),
     "task_id": ("Task instance id (task name + input stem)", "no"),
     "task": ("Workflow task name", "no"),
     "attempt": ("Attempt number of the task, 1..n", "no"),

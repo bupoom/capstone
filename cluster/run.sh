@@ -8,7 +8,7 @@ require_cluster
 py="${ROOT_DIR}/.venv/bin/python"
 [[ -x "${py}" ]] || die "missing ${py#"${ROOT_DIR}/"}; run 'make venv'"
 workload="${1:-}"; strategy="${2:-}"; input="${3:-}"; params="${4:-}"
-[[ -n "${workload}" && -n "${strategy}" ]] || die "usage: make run WORKLOAD=<name> STRATEGY=na|vpa [INPUT='<glob>'] [PARAMS=\"section.key=v ...\"]"
+[[ -n "${workload}" && -n "${strategy}" ]] || die "usage: make run WORKLOAD=<name> STRATEGY=na|vpa|predictive [INPUT='<glob>'] [PARAMS=\"section.key=v ...\"]"
 
 args=(run --workload "${workload}" --strategy "${strategy}")
 [[ -z "${input}" ]] || args+=(--input "${input}")
