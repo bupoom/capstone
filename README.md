@@ -17,6 +17,7 @@ Predictive has been compared with NA once, **in-sample**, with `predictive.margi
 after a smoke run in which the model's own 64.2 MiB margin OOM-killed 2 of 2 first attempts
 (`docs/reports/predictive-vs-na.md`). Models: `docs/reports/ml-results.md`.
 **User guide (Thai): `docs/user-guide.md`.** Result backups: `data/results/`.
+**Full guide, start to finish (Thai): [docs/guide/README.md](docs/guide/README.md).**
 Acceptance status: `docs/methodology/phase1-acceptance.md`. Terms: `docs/glossary.md`.
 
 ## Quick start
