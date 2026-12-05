@@ -14,8 +14,9 @@ MODEL = {"model": "linear", "feature": "pre_total_length", "unit": "MiB", "inter
 
 
 def make(tmp_path, model=MODEL, **over):
+    """margin=None (the model's margin_mib) unless overridden; the config default is tested below."""
     (tmp_path / "m.json").write_text(json.dumps(model))
-    params = {**cfg.load(ROOT, [])["predictive"], "model": "m.json", **over}
+    params = {**cfg.load(ROOT, [])["predictive"], "model": "m.json", "margin": None, **over}
     return Predictive(params, tmp_path)
 
 
@@ -93,11 +94,20 @@ def test_a_missing_model_file_is_an_error(tmp_path):
         Predictive({**cfg.load(ROOT, [])["predictive"], "model": "nope.json"}, tmp_path)
 
 
-def test_the_repository_model_loads_from_the_configured_path():
+def test_the_repository_model_loads_from_the_configured_path_with_the_200mi_default():
     s = build_strategy("predictive", cfg.load(ROOT, []), ROOT)
-    assert s.model.feature == "total_length" and s.margin == int(64.2 * MIB)
-    d = plan(s, view(1_000_000)).decisions[0]                  # 1399.93 + 338.52 + 64.2
-    assert d.memory_bytes == 1803 * MIB
+    # config default 200Mi (chosen after 64.2 MiB OOM-killed 2/2); the model file keeps 64.2
+    assert s.model.feature == "total_length" and s.model.margin_mib == 64.2
+    assert s.margin == 200 * MIB
+    d = plan(s, view(1_000_000)).decisions[0]                  # 1399.93 + 338.52 + 200
+    assert d.memory_bytes == 1939 * MIB and "margin 200.0 MiB" in d.reason
+
+
+def test_64_2mi_reproduces_the_model_files_margin():
+    # what runs before 2026-12-06 used (config null = margin_mib); same bytes as the model margin
+    s = build_strategy("predictive", cfg.load(ROOT, ["predictive.margin=64.2Mi"]), ROOT)
+    assert s.margin == int(s.model.margin_mib * MIB) == int(64.2 * MIB)
+    assert plan(s, view(1_000_000)).decisions[0].memory_bytes == 1803 * MIB   # + 64.2
 
 
 def test_engine_admits_what_fits_and_logs_every_prediction(tmp_path):

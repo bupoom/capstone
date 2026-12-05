@@ -21,5 +21,6 @@ and got the resolved 2560 MiB in both runs; the rows below are the two bins size
 - **Limits:** 200 MiB rests on one run of 2 model-sized bins. It is not a validated margin and these
   two bins cannot serve as an independent test of it. The smallest margin that avoids OOM was not
   searched for.
-- It is set per run (`PARAMS="predictive.margin=200Mi"`); the config default (`null` = the model's
-  64.2 MiB) and the model file are unchanged.
+- Runs `2202` and `e777` set it per run (`PARAMS="predictive.margin=200Mi"`). Since 2026-12-06
+  200Mi is also the config default (`config/strategies.yaml`); the model file still holds
+  `margin_mib` 64.2; `PARAMS="predictive.margin=64.2Mi"` reproduces run `d25a`'s margin.

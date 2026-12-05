@@ -187,6 +187,36 @@ def test_only_the_engine_decides_what_fits_and_the_rest_is_deferred(tmp_path):
     assert [d["memory_bytes"] for d in first] == [2560 * MIB] * 4          # never lowered
 
 
+class PerTask:
+    """A strategy with a fixed memory per task (MiB, by task-id suffix) and a large parallelism."""
+    name = "per_task"
+
+    def __init__(self, mib):
+        self.mib = mib
+
+    def plan_round(self, ctx):
+        return RoundPlan(8, tuple(Decision(t.id, 1000, self.mib[t.id] * MIB, "per task") for t in ctx.ready))
+
+    def observe(self, results):
+        pass
+
+
+def test_admission_stops_at_the_first_decision_that_does_not_fit(tmp_path):
+    # 5659 MiB free: b0 (3000) fits; b1 (3000) does not fit the 2659 left; b2 (500) would, but
+    # admission stops at b1 and never reorders the plan to fill the gap.
+    cluster = FakeCluster(lambda t, a: ok())
+    sizes = {"assess-b0": 3000, "assess-b1": 3000, "assess-b2": 500, "assess-b3": 500}
+    eng, run = make_engine(tmp_path, cluster, strategy=PerTask(sizes))
+    assert eng.run_all()["task_status"] == {"succeeded": 4}
+    dec = lines(run, "decisions.jsonl")
+    first = [(d["task"], d["action"]) for d in dec if d["round"] == 1]
+    assert first == [("assess-b0", "launched"), ("assess-b1", "deferred"),
+                     ("assess-b2", "deferred"), ("assess-b3", "deferred")]
+    second = [(d["task"], d["action"]) for d in dec if d["round"] == 2]
+    assert second == [("assess-b1", "launched"), ("assess-b2", "launched"), ("assess-b3", "launched")]
+    assert not [d for d in dec if d["action"] in ("unschedulable", "failed_bump")]
+
+
 def test_requested_parallelism_caps_admission(tmp_path):
     cluster = FakeCluster(lambda t, a: ok())
     eng, _ = make_engine(tmp_path, cluster, strategy=Fixed(parallelism=1, mem=100 * MIB))

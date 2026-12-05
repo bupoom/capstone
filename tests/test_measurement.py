@@ -174,6 +174,14 @@ def test_classify_pod_level_reasons():
 def test_classify_oom_precedes_evicted_and_timeout_and_other_failures_are_failed():
     from scaler.measurement import classify
     assert classify(raw(termination_reason="OOMKilled", pod_reason="DeadlineExceeded")).status == "oom"
+    # OOM before Evicted, by either OOM signal; the evicted row stays uncensored
+    ev = classify(raw(termination_reason="OOMKilled", exit_code=137, wrapper_final=None,
+                      pod_reason="Evicted"))
+    assert (ev.status, ev.censored, ev.target_censor_bound_bytes) == ("oom", True, 400 * 2**20)
+    final = dict(raw()["wrapper_final"], oom_kill=1)
+    assert classify(raw(wrapper_final=final, pod_reason="Evicted")).status == "oom"
+    assert classify(raw(termination_reason=None, exit_code=None, wrapper_final=None,
+                        pod_reason="Evicted")).status == "evicted"
     assert classify(raw(termination_reason="Error", exit_code=1, wrapper_final=None)).status == "failed"
     assert classify(raw(pod_reason="BarrierTimeout", termination_reason=None, exit_code=None,
                         wrapper_final=None)).status == "timeout"

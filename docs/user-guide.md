@@ -82,11 +82,12 @@ make run WORKLOAD=checkm2 STRATEGY=vpa INPUT='synthetic_bins_for_scaling/*.fa'
 **Predictive** (linear จาก total length)
 
 ```bash
-make run WORKLOAD=checkm2 STRATEGY=predictive INPUT='generated_bins/default/syn_*.fa' PARAMS="predictive.margin=200Mi"
+make run WORKLOAD=checkm2 STRATEGY=predictive INPUT='generated_bins/default/syn_*.fa'
 ```
 
-- **ต้องใส่ `predictive.margin=200Mi` เอง** ค่าเริ่มต้นคือ margin ของโมเดล 64.2 MiB ซึ่งในการลองจริง
-  OOM ในครั้งแรก 2 จาก 2 งาน ([smoke](reports/predictive-margin-smoke.md))
+- margin ค่าเริ่มต้นคือ **200Mi** (`predictive.margin` ใน `config/strategies.yaml`) ไม่ใช่ `margin_mib` 64.2 MiB
+  ในไฟล์โมเดล เพราะ 64.2 ในการลองจริง OOM ในครั้งแรก 2 จาก 2 งาน ([smoke](reports/predictive-margin-smoke.md))
+  ใช้ค่าของโมเดลได้ด้วย `PARAMS="predictive.margin=64.2Mi"` (ได้ byte เท่ากับ `margin_mib`)
 - 200Mi เลือกหลังเห็นผลนั้น จาก run เดียว 2 งาน **ยังไม่ได้ validate** และผลเทียบกับ NA เป็นแบบ in-sample
   ([predictive-vs-na](reports/predictive-vs-na.md))
 - โมเดลใช้ได้เฉพาะ `total_length` 500,632–3,400,184 bp นอกช่วงนี้ใช้ 2560Mi (bin semibin2 ทั้งสองใน `bins/` อยู่นอกช่วง)
@@ -161,7 +162,7 @@ make ml     # สร้าง .venv-ml, ประเมิน 3 โมเดล,
 | `not enough disk on k3d-capstone-agent-0` | เพิ่มพื้นที่ดิสก์ของ Docker |
 | agent อ่าน `/capstone-data` ไม่ได้ | ตรวจ `WORKLOAD_DATA_DIR`; mount ตั้งตอนสร้าง cluster ดูเรื่องย้าย path ข้างล่าง |
 | `PARAMS="max_attempts=1"` ถูกปฏิเสธ | ต้องมี section: `engine.max_attempts=1` |
-| Predictive แล้ว OOM ครั้งแรก | ลืม `predictive.margin=200Mi` |
+| Predictive แล้ว OOM ครั้งแรก | ตั้ง `predictive.margin` ต่ำกว่า 200Mi (เช่น 64.2Mi) ไว้หรือไม่; 200Mi เองก็ยังไม่ validate |
 | `make dataset` fail | อ่านรายการ check ที่ไม่ผ่าน ([measurement.md](methodology/measurement.md) ข้อ 6) อย่าแก้ไฟล์ใน `runs/` |
 | SELinux (Fedora) + `docker run` เอง แล้ว `Permission denied` | เพิ่ม `--security-opt label=disable` เฉพาะ container ทดสอบนั้น |
 

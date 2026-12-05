@@ -28,7 +28,7 @@
 | `warm-up needs ... MiB but only ...` | มี Pod ค้างกิน memory ของ agent หรือ agent เล็กไป → ดู Pod ใน `experiments` |
 | `warm-up failed` / `timeout` | ดู `run.json` key `warmup` และฐานข้อมูล |
 | task เป็น `unschedulable` | ขนาดที่ตัดสินใหญ่กว่าที่ว่างบน agent → ลด `na.memory` หรือดู Pod ค้าง |
-| Predictive แล้ว OOM ครั้งแรก | ลืม `PARAMS="predictive.margin=200Mi"` |
+| Predictive แล้ว OOM ครั้งแรก | ตั้ง `predictive.margin` ต่ำกว่า 200Mi (เช่น 64.2Mi) ไว้หรือไม่; 200Mi เองก็ยังไม่ validate |
 | VPA ให้ 2560Mi ทุกงาน | ยังไม่ครบ `vpa.min_samples` (5) |
 | `WARNING: Prometheus export failed` | ผลใน `attempts.jsonl` ยังใช้ได้; `metrics/` ของ run นั้นขาด |
 | `run.json` ค้าง `status: running` | โปรเซสถูกฆ่า (ไม่ใช่ Ctrl-C) → ลบ Pod ที่ค้างตามคำสั่งข้างล่าง แล้วรันใหม่ |

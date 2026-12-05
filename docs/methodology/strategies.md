@@ -67,8 +67,14 @@ CPU = 1 core per task (memory is what is sized), history is per run, only `oom` 
 - **Inputs:** one `pre_*` feature of the task and its own previous attempts. The model is the saved
   file `predictive.model` (default `ml/models/linear_total_length.json`: total length → anon peak),
   fitted offline; it is not retrained during a run.
-- **Formula:** `memory = min(ceil_MiB(prediction + margin), resolved memory)`; `margin` is the
-  model's `margin_mib` unless `predictive.margin` is set.
+- **Formula:** `memory = min(ceil_MiB(prediction + margin), resolved memory)`; `margin` is
+  `predictive.margin` (default **200Mi**); `null` in the file uses the model's `margin_mib`
+  (64.2 MiB), and per run `PARAMS="predictive.margin=64.2Mi"` gives the same bytes.
+- **Two margins, on purpose:** the model file keeps `margin_mib` 64.2 MiB, the largest
+  under-prediction of the **anon peak** in the offline evaluation (`ml-results.md`). Used as the
+  limit it OOM-killed 2 of 2 first attempts, likely because the limit must also hold non-anon
+  memory (`predictive-margin-smoke.md`). The config default 200Mi was chosen **after** that result,
+  from one run of 2 tasks: it is not validated and the smallest safe margin was not searched for.
 - **Fallback:** a missing or non-numeric feature, or a value outside the model's
   `valid_<feature>` range, gives the resolved memory (the NA value; `na.memory` does not apply).
 - **OOM bump:** as VPA-analog (`predictive.oom_bump_factor` 1.2, `predictive.oom_bump_min` 100Mi);

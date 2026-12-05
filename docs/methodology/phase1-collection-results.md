@@ -27,7 +27,10 @@ this itself (`measurement.md`, section 6).
 - 25 copies of each of the 4 real bins. Anon peak per real bin (range over its 25 copies):
   1412.6–1418.4 / 1437.9–1442.1 / 1992.2–1996.2 / 2071.9–2081.7 MiB. Std per bin: 0.98–1.75 MiB.
 - CPU time std per bin: 1.66–5.70 s.
-- Wall time per CPU time fell by 1–2 % over the course of the run, in the same direction for every bin.
+- Wall time and CPU time per task each fell by 1.3–2.3 % over the course of the run (mean of the
+  first 5 vs the last 5 copies), in the same direction for every bin; their ratio stayed within
+  ±0.2 % (−0.18 / −0.14 / +0.10 / +0.01 %). Recomputed from `attempts.jsonl` (`wall_ns`,
+  `usage_usec`) on 2026-12-06; an earlier version wrongly said the ratio fell by 1–2 %.
 
 ### Run 2: NA over the generated bins
 

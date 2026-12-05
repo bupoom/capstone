@@ -50,7 +50,7 @@ make run WORKLOAD=<name> STRATEGY=na|vpa|predictive [INPUT='<glob>'] [PARAMS="se
 | `vpa.oom_bump_factor` / `vpa.oom_bump_min` | `1.2` / `100Mi` | ขนาดใหม่หลัง OOM = max(เดิม×1.2, เดิม+100Mi) |
 | `vpa.max_parallelism` | `8` | จำนวน task ต่อรอบสูงสุดที่ขอ |
 | `predictive.model` | `ml/models/linear_total_length.json` | ไฟล์โมเดล (path จาก root) |
-| `predictive.margin` | `null` | `null` = `margin_mib` ของโมเดล (64.2) |
+| `predictive.margin` | `200Mi` | เลือกหลัง 64.2 OOM 2/2 ยังไม่ validate; `64.2Mi` = `margin_mib` ของโมเดล |
 | `predictive.oom_bump_factor` / `predictive.oom_bump_min` | `1.2` / `100Mi` | เหมือน VPA |
 | `checks.prom_rss_tolerance` | `128Mi` / `0.05` | อยู่ใน config แต่**ยังไม่มีโค้ดใช้** |
 
@@ -191,7 +191,7 @@ make run WORKLOAD=checkm2 STRATEGY=vpa INPUT='synthetic_bins_for_scaling/*.fa'
 make run WORKLOAD=checkm2 STRATEGY=predictive INPUT='generated_bins/default/syn_*.fa' PARAMS="predictive.margin=200Mi"
 ```
 
-**คำเตือน Predictive:** ต้องใส่ `predictive.margin=200Mi` เอง ค่าเริ่มต้น 64.2 MiB ทำให้ OOM ในครั้งแรก 2 จาก 2 งาน
+**คำเตือน Predictive:** ค่าเริ่มต้นคือ `predictive.margin=200Mi` (ไม่ใช่ 64.2 MiB ในไฟล์โมเดล ซึ่งทำให้ OOM ในครั้งแรก 2 จาก 2 งาน)
 ([smoke](../reports/predictive-margin-smoke.md)) ค่า 200Mi เลือกหลังเห็นผลนั้น **ยังไม่ได้ validate**
 
 ### ผลที่ควรเห็นและเวลา (จาก `runs/*/run.json`)

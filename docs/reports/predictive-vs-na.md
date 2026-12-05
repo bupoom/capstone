@@ -50,8 +50,16 @@ over succeeded attempts; the percentage is the mean of the per-attempt ratio to 
 
 - **Memory:** Predictive allocated less and wasted less, with no OOM, on inputs the model was fitted on.
 - **Throughput did not improve.** A third Pod fitted only in rounds 1 and 2. In round 3 the next
-  three decisions summed to 5662 MiB against 5659 MiB free. Tasks run in input order, which for this
-  set is roughly ascending size, and admission does not reorder to fill gaps.
+  three decisions summed to 5661 MiB (1871 + 1887 + 1903, `decisions.jsonl`) against about
+  5659 MiB free. Tasks run in input order, which for this set is roughly ascending size, and
+  admission does not reorder to fill gaps.
+  - *Where 5659 MiB comes from:* free Allocatable is **not recorded** in the run files. 5659.5 MiB
+    is derived: agent Allocatable 5828050Ki = 5691.5 MiB (`run.json`, `host_spec.nodes`) minus the
+    32Mi request of node-exporter, the only other Pod on the agent (`cluster/monitoring-values.yaml`,
+    `prometheus-node-exporter.resources.requests.memory`). It agrees with what the engine did:
+    replaying admission with 5659.5 MiB reproduces every launched/deferred action of the run,
+    while the full 5691.5 MiB would have launched the third Pod of round 3. (An earlier version of
+    this sentence said 5662 MiB.)
 - **Total time was slightly longer despite one round less.** Per-task CPU time was higher in the
   Predictive run (mean ratio per task 1.05, range 0.99–1.16) while anon peaks agreed within about
   3.3 MiB. The cause is not identified; the runs differ in date, kernel and commit.
