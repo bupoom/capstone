@@ -9,9 +9,14 @@ HPA-like, VPA-like, ML-predicted).
 Phase 0 built the foundation: a reproducible local cluster, monitoring, and a dummy
 workload with known resource usage. Phase 1 added the measurement layer (run records,
 in-container wrapper, OOM/censoring rule, per-run metrics export), a round-based DAG
-engine (`make run`), two strategies (NA and the VPA-analog; HPA-analog and Predictive
-are definitions only, `docs/methodology/strategies.md`) and the dataset builder
-(`make dataset`). Three collection runs exist: `docs/methodology/phase1-collection-results.md`.
+engine (`make run`), strategies and the dataset builder (`make dataset`). Three collection runs
+exist: `docs/methodology/phase1-collection-results.md`.
+**Strategies:** NA, the VPA-analog and Predictive (v1: a linear model on total sequence length,
+`make ml`) are implemented; HPA-analog is a definition only (`docs/methodology/strategies.md`).
+Predictive has been compared with NA once, **in-sample**, with `predictive.margin=200Mi` chosen
+after a smoke run in which the model's own 64.2 MiB margin OOM-killed 2 of 2 first attempts
+(`docs/reports/predictive-vs-na.md`). Models: `docs/reports/ml-results.md`.
+**User guide (Thai): `docs/user-guide.md`.** Result backups: `data/results/`.
 Acceptance status: `docs/methodology/phase1-acceptance.md`. Terms: `docs/glossary.md`.
 
 ## Quick start
@@ -50,6 +55,8 @@ they never act on another cluster. For manual use:
 | `make run WORKLOAD=<name> STRATEGY=na\|vpa\|predictive [INPUT='<glob>'] [PARAMS="section.key=v ..."]` | Run a workload through the engine: warm-up, rounds with a barrier, retries on OOM. Needs the cluster and the built image. `INPUT` is a quoted glob relative to the fan-out volume's `data_path` and replaces the workflow's glob. `PARAMS` is space-separated `section.key=value` (see "Engine and strategy settings"). Writes `runs/<run-id>/`. |
 | `make dataset RUN=<id>` or `RUNS="<id> <id>" [OUT=name]` | Build the dataset of finished runs (one row per attempt) and run the dataset checks; exits non-zero if one fails. One run → `runs/<id>/dataset.*`; several → `runs/datasets/<OUT>.*` (default name `merged`). No cluster needed. Checks: `docs/methodology/measurement.md`, section 6. |
 | `make smoke` | `venv` + `build-dummy`, then run the three smoke Pods through the measurement layer (see below), export their metrics and clean them up. Every smoke run is a run with its own `runs/<run-id>/`. |
+| `make runs` | List the runs under `runs/` (kind, status, strategy, task count, whether a dataset exists, input glob). |
+| `make ml` | Create `.venv-ml` from `ml/requirements.lock`, evaluate the models and refit the saved one. Rewrites `ml/results/`, `ml/models/` and `docs/reports/figures/ml-*.png`. Needs run `20261117t212859z-034a` and the generated bins. No cluster needed. |
 | `make host-spec` | Write a JSON description of host + cluster to `runs/host-spec.json` (`OUT=path` to change). |
 | `make test` | Run pytest in `.venv` (no cluster needed). |
 | `make lint` | Run ruff in `.venv`. |
@@ -61,12 +68,15 @@ they never act on another cluster. For manual use:
 cluster/        k3d config, versions.env, Helm values, scripts (+ stdlib-only Python helpers)
 config/         cluster.env.example (copied to cluster/cluster.env on first use)
 workloads/<name>/  one directory per workload (format below): dummy, checkm2
-src/scaler/     workload spec loader (spec.py); engine, Pod builder, strategies (NA, VPA-analog),
+src/scaler/     workload spec loader (spec.py); engine, Pod builder, strategies (NA, VPA-analog, Predictive),
                 config; measurement layer: wrapper (measure.sh), OOM/censoring rule (classify),
                 run record, Kubernetes client helpers, Prometheus query + per-run export;
                 dataset builder and checks (dataset.py)
 tests/          pytest
+ml/             model training and evaluation (make ml), saved model, results
+data/results/   backup copies of the main runs' datasets and run.json
 runs/           outputs (gitignored)
+docs/user-guide.md   how to install and use (Thai)
 docs/prompts/   task prompts (phase1.md = the Phase 1 spec)
 docs/methodology/  measurement method, strategies, Step 0 findings, collection results, acceptance
 docs/glossary.md   terms (O#/F#, run vs attempt, bin, copy bin, features, post-hoc, input_group, ...)

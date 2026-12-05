@@ -9,6 +9,9 @@ __pycache__/
 build/
 dist/
 
+# Local command log (not for publication)
+docs/dev-log/commands.md
+
 # Run outputs (keep the directory, ignore its contents)
 runs/*
 !runs/.gitkeep

@@ -1,0 +1,81 @@
+name,prefix,meaning,nullable
+run_id,(none),Run id (runs/<run-id>/),no
+strategy,(none),Strategy that made the decision (na / vpa / predictive),no
+task_id,(none),Task instance id (task name + input stem),no
+task,(none),Workflow task name,no
+attempt,(none),"Attempt number of the task, 1..n",no
+round,(none),Engine round of the decision,no
+status,(none),Attempt status from classify(): succeeded/oom/evicted/timeout/failed/unschedulable/skipped_upstream_failed,no
+task_status,(none),Final task status; written on the task's last attempt only,yes: not last attempt
+failure_reason,(none),Why the task failed (max_attempts/evicted/timeout/error/bump_exceeds_allocatable),yes: unless the task failed
+censored,(none),True for OOM attempts: the target is only bounded below,no
+input_path,(none),Input path inside the container,yes: tasks without an input
+input_sha256,(none),sha256 of the input file content,yes: tasks without an input
+input_group,(none),Leakage group: sha256 of the content (copies share it) unless the workload overrides it. Split train/test by it,yes: tasks without an input
+host_spec_id,(none),"12 hex of sha256 of the host spec without timestamps, git and load",yes: host spec unavailable
+pod_name,(none),Pod name,yes: no Pod
+pod_uid,(none),Pod uid (key into metrics/*.parquet),yes: no Pod
+decided_cpu_millis,(none),"CPU decided by the strategy, millicores",yes: skipped_upstream_failed
+decided_memory_bytes,(none),"Memory decided by the strategy, bytes",yes: skipped_upstream_failed
+applied_cpu_millis,(none),"CPU limit of the Pod, millicores",yes: no Pod
+applied_memory_bytes,(none),"Memory limit of the Pod, bytes",yes: no Pod
+anon_peak_source,(none),Where the sampled anon value came from: wrapper / wrapper_progress,yes: no Pod or no wrapper line
+cpu_source,(none),Where diag_cpu_seconds came from: wrapper / prometheus,yes: no CPU figure
+enqueued_at,(none),"Task became ready (or OOM observed, for a retry)",yes: skipped before ready
+submitted_at,(none),Pod created,yes: no Pod
+scheduled_at,(none),PodScheduled,yes: no Pod / barrier timeout
+started_at,(none),Workload container started,yes: no Pod / never started
+finished_at,(none),Attempt finished,no
+pre_file_size_bytes,pre_,Pre-run input feature file_size_bytes (model input),no
+pre_n_contigs,pre_,Pre-run input feature n_contigs (model input),no
+pre_total_length,pre_,Pre-run input feature total_length (model input),no
+pre_gc_content,pre_,Pre-run input feature gc_content (model input),no
+pre_n50,pre_,Pre-run input feature n50 (model input),no
+pre_longest_contig,pre_,Pre-run input feature longest_contig (model input),no
+target_anon_peak_bytes,target_,"Max sampled cgroup anon (wrapper, 0.5 s); lower bound of the true peak. Valid only when status == succeeded",yes: status != succeeded
+target_censor_bound_bytes,target_,OOM rows: the applied limit; the true need is at least this,yes: status != oom
+diag_anon_sampled_bytes,diag_,Sampled/progress-line anon of the attempt (for OOM rows this is all that is known; never a target),yes: no Pod / no samples
+diag_memory_peak_bytes,diag_,cgroup memory.peak (includes page cache; diagnostic only),yes: no wrapper line
+diag_memory_max_bytes,diag_,cgroup memory.max seen by the wrapper,yes: no wrapper line
+diag_swap_peak_bytes,diag_,cgroup swap peak (must be 0),yes: no wrapper line
+diag_oom_kill,diag_,memory.events oom_kill,yes: no wrapper line
+diag_oom_signals,diag_,"OOM signals seen: oom_kill, k8s_reason",yes: no Pod
+diag_exit_code,diag_,Container exit code,yes: no Pod / never terminated
+diag_termination_reason,diag_,Container termination reason,yes: never terminated
+diag_pod_reason,diag_,Pod status.reason (Evicted/DeadlineExceeded/BarrierTimeout),yes: usually
+diag_pod_phase,diag_,Pod phase,yes: no Pod / barrier timeout
+diag_cpu_seconds,diag_,CPU time used,yes: neither wrapper nor Prometheus
+diag_throttled_seconds,diag_,CFS throttled time,yes: no wrapper line
+diag_nr_periods,diag_,CFS periods,yes: no wrapper line
+diag_nr_throttled,diag_,CFS throttled periods,yes: no wrapper line
+diag_throttled_ratio,diag_,nr_throttled / nr_periods,yes: no wrapper line
+diag_wall_seconds,diag_,Wrapper wall time of the workload command,yes: no wrapper line
+diag_duration_seconds,diag_,"finished_at - started_at (Kubernetes, 1 s resolution)",yes: never started
+diag_io_rbytes,diag_,io.stat rbytes of the cgroup (page-cache residency),yes: no wrapper line
+diag_pgmajfault,diag_,memory.stat pgmajfault,yes: no wrapper line
+diag_workingset_refault_file,diag_,memory.stat workingset_refault_file,yes: no wrapper line
+diag_prom_rss_max_bytes,diag_,Max container_memory_rss of container `task` (Prometheus export),yes: no export / no samples
+diag_prom_working_set_max_bytes,diag_,Max working set of container `task` (includes page cache),yes: no export / no samples
+diag_manifest_method,diag_,Generator manifest.csv column method,yes: input not in a manifest
+diag_manifest_source_bins,diag_,Generator manifest.csv column source_bins,yes: input not in a manifest
+diag_manifest_fraction,diag_,Generator manifest.csv column fraction,yes: input not in a manifest
+diag_manifest_target_bp,diag_,Generator manifest.csv column target_bp,yes: input not in a manifest
+diag_manifest_total_bp,diag_,Generator manifest.csv column total_bp,yes: input not in a manifest
+diag_manifest_n_contigs,diag_,Generator manifest.csv column n_contigs,yes: input not in a manifest
+diag_manifest_copies,diag_,Generator manifest.csv column copies,yes: input not in a manifest
+diag_manifest_seed,diag_,Generator manifest.csv column seed,yes: input not in a manifest
+diag_manifest_key,diag_,Generator manifest.csv column key,yes: input not in a manifest
+diag_manifest_sha256,diag_,Generator manifest.csv column sha256,yes: input not in a manifest
+posthoc_completeness,posthoc_,"Workload output completeness, parsed from the log (never a model input)",yes: status != succeeded
+posthoc_contamination,posthoc_,"Workload output contamination, parsed from the log (never a model input)",yes: status != succeeded
+posthoc_completeness_model_used,posthoc_,"Workload output completeness_model_used, parsed from the log (never a model input)",yes: status != succeeded
+posthoc_translation_table_used,posthoc_,"Workload output translation_table_used, parsed from the log (never a model input)",yes: status != succeeded
+posthoc_coding_density,posthoc_,"Workload output coding_density, parsed from the log (never a model input)",yes: status != succeeded
+posthoc_contig_n50,posthoc_,"Workload output contig_n50, parsed from the log (never a model input)",yes: status != succeeded
+posthoc_average_gene_length,posthoc_,"Workload output average_gene_length, parsed from the log (never a model input)",yes: status != succeeded
+posthoc_genome_size,posthoc_,"Workload output genome_size, parsed from the log (never a model input)",yes: status != succeeded
+posthoc_gc_content,posthoc_,"Workload output gc_content, parsed from the log (never a model input)",yes: status != succeeded
+posthoc_total_coding_sequences,posthoc_,"Workload output total_coding_sequences, parsed from the log (never a model input)",yes: status != succeeded
+posthoc_total_contigs,posthoc_,"Workload output total_contigs, parsed from the log (never a model input)",yes: status != succeeded
+posthoc_max_contig_length,posthoc_,"Workload output max_contig_length, parsed from the log (never a model input)",yes: status != succeeded
+posthoc_additional_notes,posthoc_,"Workload output additional_notes, parsed from the log (never a model input)",yes: status != succeeded

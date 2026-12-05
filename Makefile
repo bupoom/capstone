@@ -8,10 +8,11 @@ SHELL := /usr/bin/env bash
 
 VENV := .venv
 PY := $(VENV)/bin/python
+VENV_ML := .venv-ml
 # Where `make host-spec` writes its JSON; override with OUT=path.
 OUT ?= runs/host-spec.json
 
-.PHONY: help venv check up down smoke build build-dummy host-spec run dataset test lint prometheus grafana
+.PHONY: help venv check up down smoke build build-dummy host-spec run runs dataset ml test lint prometheus grafana
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -55,6 +56,18 @@ dataset: venv ## Build the dataset of finished runs (RUN=<id> or RUNS="<id> <id>
 	args=(); for r in $$runs; do args+=(--run "$$r"); done; \
 	$(if $(filter command line,$(origin OUT)),args+=(--out "$(OUT)");) \
 	$(PY) -m scaler dataset "$${args[@]}"
+
+runs: ## List the runs under runs/
+	@python3 cluster/list_runs.py
+
+$(VENV_ML)/.installed: ml/requirements.lock
+	python3 -m venv $(VENV_ML)
+	$(VENV_ML)/bin/python -m pip install --quiet -r ml/requirements.lock
+	@touch $@
+
+ml: $(VENV_ML)/.installed ## Evaluate and refit the memory models (rewrites ml/results, ml/models, figures)
+	$(VENV_ML)/bin/python ml/evaluate.py
+	$(VENV_ML)/bin/python ml/save_model.py
 
 prometheus: ## Port-forward Prometheus to localhost (foreground)
 	@cluster/port-forward-prometheus.sh

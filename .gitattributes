@@ -1,2 +1,4 @@
 * text=auto eol=lf
 *.sh text eol=lf
+# Result backups are byte copies (data/results/SHA256SUMS): no line-ending conversion.
+data/results/** -text

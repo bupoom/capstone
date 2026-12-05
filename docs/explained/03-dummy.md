@@ -1,6 +1,9 @@
 # ส่วนที่ 3: workload dummy
 
-[← ส่วนที่ 2](02-code.md) · [index](../CODE_EXPLAINED.md) · ถัดไป: [ส่วนที่ 4 Config ทุกค่า →](04-config.md)
+> **หมายเหตุ:** เอกสารชุดนี้อธิบายโค้ดถึง **Phase 0** เท่านั้น (เขียน 2026-11) เลขบรรทัดและคำว่า "ยังไม่มี" อาจล้าสมัย
+> สถานะปัจจุบัน: [README](../../README.md) · วิธีใช้งาน: [user guide](../user-guide.md)
+
+[← ส่วนที่ 2](02-code.md) · ถัดไป: [ส่วนที่ 4 Config ทุกค่า →](04-config.md)
 
 ไฟล์: `workloads/dummy/stress.py`, `workloads/dummy/Dockerfile`, `workloads/dummy/.dockerignore`, `workloads/dummy/README.md`
 (และ test: `tests/test_stress_args.py`)
