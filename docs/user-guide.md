@@ -135,6 +135,27 @@ run id คือบรรทัด `==> run <run-id>` ที่ `make run` พ�
 
 `runs/` ไม่อยู่ใน git สำเนาของ run หลักอยู่ใน [`data/results/`](../data/results/README.md)
 
+### ดูผลในเบราว์เซอร์ (`make viewer`)
+
+```bash
+make viewer                        # -> docs/viewer/index.html (ไฟล์เดียว เปิดแบบออฟไลน์ได้)
+xdg-open docs/viewer/index.html    # หรือเปิดไฟล์นี้ในเบราว์เซอร์ใดก็ได้
+```
+
+`tools/build_viewer.py` อ่าน `runs/<run-id>/` (`run.json`, `attempts.jsonl`, `decisions.jsonl`, `dataset.parquet`)
+และ `ml/results/` แล้วคำนวณตัวเลขใหม่ทุกครั้งที่สร้าง ไม่เขียนอะไรลง `runs/` หรือ `ml/`
+หน้าที่ได้ไม่อยู่ใน git (สร้างจาก `runs/` ในเครื่อง) ต้องรัน `make viewer` ใหม่หลังมี run ใหม่หรือหลัง `make dataset`
+
+| แท็บ | แสดงอะไร |
+|---|---|
+| เทียบกลยุทธ์ | NA vs Predictive (generated 60) และ NA vs VPA (copy 100) แยกตาราง นิยามอยู่ใต้ตาราง |
+| memory ต่อ task | limit ที่จัดสรรกับ anon peak ต่อ attempt ตามความยาว input; hover ดู task, `reason` ของ decision, headroom |
+| ไทม์ไลน์รอบ | Pod ต่อรอบและ limit รวม เทียบ free Allocatable (ค่าที่คำนวณ ดูที่มาในหน้า) |
+| ผล ML | actual vs predicted ของ 3 โมเดล แยกการทดสอบ A และ B พร้อม MAE / MAPE / max under |
+
+run ที่ไม่มี `dataset.parquet` จะไม่มีกราฟต่อ task และ run ที่ไม่มี `events.jsonl` แสดง eviction / MemoryPressure
+เป็น “ไม่มีข้อมูล” ถ้าเพิ่มคู่เทียบใหม่ แก้ `PAIRS` ใน `tools/build_viewer.py` (ต้องเป็น input ชุดเดียวกัน)
+
 ## 7. ML
 
 ```bash

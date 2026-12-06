@@ -12,7 +12,7 @@ VENV_ML := .venv-ml
 # Where `make host-spec` writes its JSON; override with OUT=path.
 OUT ?= runs/host-spec.json
 
-.PHONY: help venv check up down smoke build build-dummy host-spec run runs dataset ml test lint prometheus grafana
+.PHONY: help venv check up down smoke build build-dummy host-spec run runs dataset ml viewer test lint prometheus grafana
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -68,6 +68,9 @@ $(VENV_ML)/.installed: ml/requirements.lock
 ml: $(VENV_ML)/.installed ## Evaluate and refit the memory models (rewrites ml/results, ml/models, figures)
 	$(VENV_ML)/bin/python ml/evaluate.py
 	$(VENV_ML)/bin/python ml/save_model.py
+
+viewer: venv ## Build docs/viewer/index.html: one offline page comparing runs (reads runs/ and ml/results/)
+	$(PY) tools/build_viewer.py
 
 prometheus: ## Port-forward Prometheus to localhost (foreground)
 	@cluster/port-forward-prometheus.sh
