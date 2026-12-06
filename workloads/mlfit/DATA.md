@@ -66,3 +66,13 @@ ds_021.csv,1009565,44,42,3f78a3cc2460c212e72cb7c98fc6dbb3d29a0da2e5026c40a1bc716
 ds_022.csv,1054783,21,42,0a72e1da9f50f538907961834dd1c6d720eec1d90f7565fcf2b06ab541120263
 ds_023.csv,1100000,56,42,3a02d7853a6f54ce0e4ef89e1edf5205e1968fda7b7b5b05c8099b1dc4199ec0
 ```
+
+## Runs on this set (2026-12-06, same 24 files, files run in name order = ascending rows)
+
+| Run | Strategy | Result |
+|---|---|---|
+| `20261206t102204z-9a1c` | na (2560Mi, parallelism 2) | 24/24 succeeded, 24 attempts, no OOM |
+| `20261206t102833z-319f` | vpa | 15 succeeded, 9 tasks failed after 3 OOM attempts; 49 attempts, 34 OOM; decided memory 561..2560 MiB (median 770), parallelism 2 -> 7 |
+
+The VPA result is for this ordering only: the first rounds teach it small peaks, so the large
+files that come later start under-provisioned and exhaust `engine.max_attempts=3`.
