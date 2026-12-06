@@ -1,0 +1,25 @@
+# mlfit: train one small scikit-learn model per CSV dataset; one file = one task, flat DAG.
+# Second, structurally different workload (tabular CSV input, memory/CPU scale with rows x cols).
+# Schema: src/scaler/spec.py.
+name: mlfit
+image: capstone/mlfit:0.1.0
+features: features.py
+posthoc: posthoc.py
+defaults:
+  # NA baseline as for checkm2; see DATA.md calibration (largest peak ~2 GiB anon).
+  resources: {cpu: "1", memory: 2560Mi}
+  # Slowest task ~45 s wall under docker (see DATA.md) x 3, rounded up.
+  timeout_seconds: 180
+volumes:
+  # Paths are relative to WORKLOAD_DATA_DIR (cluster.env); mounted read-only.
+  - name: inputs
+    data_path: mlfit
+    mount_path: /data
+templates:
+  - name: train
+    command: ["python", "/workspace/train.py", "{{item.path}}"]
+tasks:
+  - name: fit
+    template: train
+    # Default input; `--input` / INPUT= replaces this glob (relative to WORKLOAD_DATA_DIR/mlfit).
+    for_each: {volume: inputs, glob: "generated_data/default/ds_*.csv"}
